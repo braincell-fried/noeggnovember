@@ -13,6 +13,7 @@ local DialogService = require(script.Parent.DialogService)
 local Economy = require(script.Parent.Economy)
 local Growth = require(script.Parent.Growth)
 local JobService = require(script.Parent.JobService)
+local LootShapes = require(script.Parent.LootShapes)
 local Npc = require(script.Parent.Npc)
 local PlayerData = require(script.Parent.PlayerData)
 local PlayerUtil = require(script.Parent.PlayerUtil)
@@ -568,6 +569,7 @@ local function onTake(client: Client, player: Player)
 	part.CanTouch = false
 	part.Massless = true
 	part.CFrame = root.CFrame * CFrame.new(0, 0, -1.2)
+	LootShapes.dress(part, item.name)
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = root
 	weld.Part1 = part
@@ -973,6 +975,9 @@ local function setupClient(data: Clients.Lot, record: WorldBuilder.Lot)
 	itemPart.CanQuery = false
 	itemPart.CFrame = record.pedestal.CFrame * CFrame.new(0, record.pedestal.Size.Y / 2 + size.Y / 2, 0)
 	itemPart.Parent = record.pedestal.Parent
+	if item then
+		LootShapes.dress(itemPart, item.name)
+	end
 
 	local client: Client = {
 		data = data,
