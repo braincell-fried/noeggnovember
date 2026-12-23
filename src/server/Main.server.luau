@@ -22,12 +22,26 @@ DialogService.start()
 Actions.start()
 PlayerData.start()
 Growth.start()
+-- The clock and the weather are extras: if they break, the game still runs.
+local weatherOk, weatherWhy = pcall(function()
+	require(script.Parent.Weather).start()
+end)
+if not weatherOk then
+	warn("[Game] No day and weather:", weatherWhy)
+end
 local world = WorldBuilder.build()
 JobService.init()
 StoryService.start(world) -- also starts the clients
 MissionService.start(world)
 Travel.start(world)
 FarmYard.start()
+-- Phone bookings are an extra too.
+local bookingsOk, bookingsWhy = pcall(function()
+	require(script.Parent.Bookings).start()
+end)
+if not bookingsOk then
+	warn("[Game] No bookings:", bookingsWhy)
+end
 
 local clientCount = 0
 for _, lot in Clients.lots do

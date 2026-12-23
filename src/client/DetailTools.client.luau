@@ -17,6 +17,7 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local ToolEffects = require(script.Parent.ToolEffects)
+local WashFeel = require(script.Parent.WashFeel)
 local ToolHit = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ToolHit") :: RemoteEvent
 
 local SEND_INTERVAL: number = 1 / Config.CLIENT_SEND_RATE
@@ -198,6 +199,7 @@ local function stopWorking()
 		connection:Disconnect()
 		heartbeatConnection = nil
 	end
+	WashFeel.stop()
 	local track = activeTrack
 	if track then
 		stopLoop(track)
@@ -233,6 +235,8 @@ local function startWorking(track: ToolTrack)
 			track.attachment.WorldPosition = result.Position
 			showStream(track)
 			startLoop(track)
+			WashFeel.start(track.tool, track.name)
+			WashFeel.hit(result.Instance :: BasePart, result.Position, valid)
 			if timeSinceSend >= SEND_INTERVAL then
 				timeSinceSend = 0
 				track.emitter:Emit(if track.beam then 5 else 3)
@@ -243,6 +247,7 @@ local function startWorking(track: ToolTrack)
 		else
 			hideStream(track)
 			stopLoop(track)
+			WashFeel.stop()
 		end
 	end)
 end
@@ -277,6 +282,14 @@ local function throwBucket(track: ToolTrack)
 		audio:Play()
 	end
 	track.emitter:Emit(30)
+
+	-- Arm swing, splash on the paint and the puddle.
+	WashFeel.start(track.tool, track.name)
+	if result then
+		local valid = isValidTarget(track, result, root)
+		WashFeel.hit(result.Instance :: BasePart, result.Position, valid)
+	end
+	WashFeel.stop()
 end
 
 -- Tool tracking -----------------------------------------------------------

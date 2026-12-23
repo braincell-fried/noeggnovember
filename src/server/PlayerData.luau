@@ -147,6 +147,7 @@ local function migrate(data: any)
 	counts(data.farm.jars)
 	counts(data.loot)
 	counts(data.missions.progress)
+	counts(data.regulars)
 
 	-- The two plot lists must be the same length, 3 to 8, with no gaps.
 	local plots, planted = {}, {}

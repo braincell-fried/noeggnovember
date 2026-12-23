@@ -37,6 +37,7 @@ export type ClientsType = {
 	lots: { Lot }, -- in building order
 	byId: { [string]: Lot },
 	reviews: { { string } }, -- reviews[stars] is a list of lines, stars 1 to 5
+	reviewsRain: { { string } }, -- same shape, used only when it is raining
 }
 
 local HOUSE = Vector3.new(24, 10, 20)
@@ -78,6 +79,11 @@ local lots: { Lot } = {
 		},
 		lines = {
 			offer = { "Big Dave here. My truck smells like gym socks and regret. Fix it?" },
+			morning = { "Morning! The truck still smells of gym socks, but it's an honest smell. $PRICE to freshen it?" },
+			night = { "Late one? In the dark the truck smells of gym socks and regret. $PRICE to fix it?" },
+			rain = { "It's chucking it down and my truck has become a swimming pool with wheels. $PRICE to drain it?" },
+			call = { "Can you come within 5 minutes? There's a sandwich stuck under the seat and I'm scared of it." },
+			regular = { "My favourite detailer! Same job, $PRICE. The gym socks are finally in the bin, I promise." },
 			early = { "Never heard of you." },
 			busy = { "You look busy. Come back when you're free, champ." },
 			locked = { "Big Dave only hires pros. Get better, champ." },
@@ -111,6 +117,11 @@ local lots: { Lot } = {
 		},
 		lines = {
 			offer = { "Oh, a car cleaner! A pigeon family has moved in. $PRICE to evict them?" },
+			morning = { "Good morning, dear! The birds are up, and so is the dust on my car. $PRICE for the works?" },
+			night = { "Goodness, it's dark out. Put the lamp on, dear, and mind the hedgehog. $PRICE for the car?" },
+			rain = { "Rain again! My car is so wet the pigeons have offered swimming lessons. $PRICE, dear?" },
+			call = { "Can you come within 5 minutes, dear? The neighbours are staring at my bumper again." },
+			regular = { "Back again, dear! Same as always, $PRICE. I've kept you a biscuit from last Christmas." },
 			early = { "Never heard of you." },
 			busy = { "Not now, dear. You've got your hands full already." },
 			locked = { "Practise a bit more first, dear. Then come back." },
@@ -142,6 +153,11 @@ local lots: { Lot } = {
 		},
 		lines = {
 			offer = { "My kids finger-painted the car. With ketchup. Can you save it?" },
+			morning = { "Morning! The kids are still asleep, so keep your voice down. $PRICE to rescue the car?" },
+			night = { "The kids are in bed and I can finally hear myself think. $PRICE to rescue the car?" },
+			rain = { "The rain has turned the ketchup into a sauce. $PRICE to rescue the car before the kids notice?" },
+			call = { "Can you come within 5 minutes? The youngest has found the ketchup again. Send help." },
+			regular = { "You again! Good. Last time the car survived. $PRICE, and no splashing the paddling pool." },
 			early = { "Never heard of you." },
 			busy = { "Finish what you're doing first. I can't watch two disasters." },
 			locked = { "I need someone with more experience. I have KETCHUP problems." },
@@ -228,6 +244,11 @@ local lots: { Lot } = {
 		},
 		lines = {
 			offer = { "The supercar needs to sparkle. Do not breathe on it too hard." },
+			morning = { "Morning. The supercar slept under a cover, so please mind the dew. $PRICE, and do not breathe." },
+			night = { "Night detailing? How very mysterious. The supercar will sparkle beautifully in the dark. $PRICE." },
+			rain = { "Rain on my supercar? Unthinkable. Clean it and I'll pretend it never happened. $PRICE." },
+			call = { "Can you come within 5 minutes? A pigeon has landed on the bonnet and I refuse to panic." },
+			regular = { "Ah, my favourite detailer. Still the only one allowed near the car. $PRICE, obviously." },
 			early = { "Never heard of you." },
 			busy = { "You're occupied. My car does not share attention." },
 			locked = { "You're not ready for my paint. Few are." },
@@ -261,6 +282,11 @@ local lots: { Lot } = {
 		item = { name = "golden blender", value = 130, color = Color3.fromRGB(235, 200, 80), size = Vector3.new(1, 1.6, 1) },
 		lines = {
 			offer = { "Rosa gave me your number! I've labelled every stain on my minivan. All 212." },
+			morning = { "Morning! I've labelled today's stains: Breakfast, Breakfast Two and Toast. $PRICE to clear them?" },
+			night = { "It's night, so I've labelled the dark. Stain 1: invisible. Stain 2: still there. $PRICE." },
+			rain = { "Rain! Label 88 says Rain Mud, label 89 says Rain Mud Again. Fix the lot for $PRICE?" },
+			call = { "Can you come within 5 minutes? I've labelled this emergency: Minivan, Dirty, Urgent." },
+			regular = { "Back again! I've already labelled your van Good Detailer. $PRICE, as usual." },
 			early = { "I don't have a label for you yet. Shoo." },
 			busy = { "One job at a time. It says so on this label." },
 			locked = { "My label for you says Not Yet." },
@@ -287,6 +313,11 @@ local lots: { Lot } = {
 		item = { name = "trophy gnome", value = 160, color = Color3.fromRGB(230, 80, 70), size = Vector3.new(1, 1.8, 1) },
 		lines = {
 			offer = { "My truck is covered in grass clippings. It's basically a salad. Help." },
+			morning = { "Morning! I've been mowing since sunrise. $PRICE to get the clippings off my truck?" },
+			night = { "It's too dark to see my truck, but I can still smell the salad on it. $PRICE to clear it off?" },
+			rain = { "It's raining, so my truck has turned into a salad bowl with wipers. $PRICE to rinse it?" },
+			call = { "Can you come within 5 minutes? The lawn is fine. The truck is not. Clippings everywhere." },
+			regular = { "The salad doctor is back! Same job, $PRICE. The daisies say hello. Please don't step on them." },
 			early = { "Not now. My lawn is mid-haircut." },
 			busy = { "Finish your job first. I'll mow while I wait." },
 			locked = { "My truck deserves a veteran. You're still a sprout." },
@@ -313,6 +344,11 @@ local lots: { Lot } = {
 		item = { name = "cuckoo clock", value = 110, color = Color3.fromRGB(120, 75, 40), size = Vector3.new(1.2, 1.6, 0.6) },
 		lines = {
 			offer = { "My car has a sticky situation. I honked with a waffle. Can you help?" },
+			morning = { "Morning, young one! I had my waffle at dawn, and the car had its share. $PRICE to wipe it?" },
+			night = { "Still up, are you? So am I. My car has a sticky situation after dark. $PRICE and tea?" },
+			rain = { "The rain has made my sticky situation stickier. $PRICE, and I'll throw in a waffle?" },
+			call = { "Can you come within 5 minutes? I've spilt syrup on the bonnet and the bees have noticed." },
+			regular = { "Ah, my favourite detailer! Same as last time, $PRICE. Mind the waffle crumbs, please." },
 			early = { "Who? What? Is it Tuesday?" },
 			busy = { "You're busy. That's fine, I've got waffles." },
 			locked = { "Come back when you've got more sponge miles." },
@@ -340,6 +376,11 @@ local lots: { Lot } = {
 		needs = { track = "craft", level = 4 },
 		lines = {
 			offer = { "I'm a dentist. I want my car whiter than a teeth advert. Can you do it?" },
+			morning = { "Good morning! Smile. My car should too, but morning light shows every spot. $PRICE?" },
+			night = { "A late appointment! My car needs whitening even in the dark. $PRICE, and it'll shine like a smile." },
+			rain = { "Rain has painted my car with mud. Think of it as plaque. $PRICE to brush it off?" },
+			call = { "Can you come within 5 minutes? I have a gap between patients and a very dirty car." },
+			regular = { "My favourite detailer! You keep my car whiter than my smile. $PRICE, as usual." },
 			early = { "No appointment, no sponge." },
 			busy = { "Please finish your current patient." },
 			locked = { "I only see certified shine experts. Craft level first, please." },
@@ -367,6 +408,11 @@ local lots: { Lot } = {
 		needs = { track = "street", level = 4 },
 		lines = {
 			offer = { "Lucky's cousin says you're trouble. Good. My sidecar's filthy." },
+			morning = { "Morning! My motor's been running since dawn, and so has the mud. $PRICE for a wash?" },
+			night = { "Late ride, eh? Lights on, engine humming, and my car still wants a wash. $PRICE, love." },
+			rain = { "Rain! My biker jacket is wetter than my car. $PRICE, and there's hot cocoa in it for you." },
+			call = { "Can you come within 5 minutes? The gang's coming round and my sidecar looks like a compost heap." },
+			regular = { "Oi, it's you! Same wash as always, $PRICE. And mind my grandson's skateboard on the drive." },
 			early = { "Scram, sugarplum. I'm knitting." },
 			busy = { "Finish your gig. Bea doesn't share." },
 			locked = { "I only hire folks with a bit of a reputation. You're too squeaky." },
@@ -411,6 +457,11 @@ local lots: { Lot } = {
 		item = { name = "diamond headphones", value = 340, color = Color3.fromRGB(180, 240, 255), size = Vector3.new(1.4, 1.2, 0.8) },
 		lines = {
 			offer = { "Yo yo! My ride is covered in glitter. Too much, even for me. Fix-fix-fix it!" },
+			morning = { "Yo, morning! The sun's up, but the party's still on in my head. $PRICE to lose the glitter?" },
+			night = { "Night shift, crew! Neon everywhere and glitter on everything. $PRICE, let's make it sparkle!" },
+			rain = { "Rain, rain, go away, I've got a glitter car to clean. $PRICE, drop the beat and the bubbles!" },
+			call = { "Can you come within 5 minutes? The bass dropped, and so did a whole box of glitter." },
+			regular = { "The legend returns! Same as last time, $PRICE. Glitter on the bass, not the bonnet." },
 			early = { "Not on the guest list, buddy." },
 			busy = { "Finish your set first, then drop by." },
 			locked = { "VIP detailers only. Level up and hit me back." },
@@ -437,6 +488,11 @@ local lots: { Lot } = {
 		item = { name = "golden surfboard", value = 290, color = Color3.fromRGB(240, 200, 70), size = Vector3.new(0.4, 3, 1) },
 		lines = {
 			offer = { "Dude, there's a whole beach in my van. I found a crab. He pays rent now." },
+			morning = { "Morning, dude! The waves are calling, but my van is still full of sand. $PRICE to rinse it?" },
+			night = { "Late surf, dude! The moon's up, the waves glow, and my van is still gritty. $PRICE." },
+			rain = { "Rain on the beach? Super. My van is now a sandcastle with wheels. $PRICE to wash it off?" },
+			call = { "Can you come within 5 minutes, dude? The crab is throwing a party in my van. I wasn't invited." },
+			regular = { "Dude, you're back! Same wash, $PRICE. The crab says hello and keeps your seat warm." },
 			early = { "Chill. Not yet, dude." },
 			busy = { "One wave at a time, dude." },
 			locked = { "Dude, you're still in the kiddie pool. Practise a bit." },
@@ -463,6 +519,11 @@ local lots: { Lot } = {
 		item = { name = "silver ice cream scoop", value = 410, color = Color3.fromRGB(210, 215, 225), size = Vector3.new(0.6, 1.8, 0.6) },
 		lines = {
 			offer = { "Mamma mia! Forty flavours melted on my ice cream van. Can you save it?" },
+			morning = { "Buongiorno! The first gelato is melting already. $PRICE to clean the van before the queue?" },
+			night = { "Late scoops, eh? Neon lights, sticky fingers and a van covered in sprinkles. $PRICE?" },
+			rain = { "Rain! My sprinkles are swimming. $PRICE to wash the van before the flavours drown?" },
+			call = { "Can you come within 5 minutes? A tub of pistachio has tipped over in the cab. Mamma mia!" },
+			regular = { "My favourite detailer! Same as always, $PRICE. One scoop on the house, amico." },
 			early = { "No scoops for strangers." },
 			busy = { "Busy? I'll keep a cone warm. Wait, no." },
 			locked = { "First you practise, then you touch Gelatina. That's the van." },
@@ -490,6 +551,11 @@ local lots: { Lot } = {
 		needs = { track = "craft", level = 9 },
 		lines = {
 			offer = { "My convertible looks SO last Tuesday. Make it shine like a magazine cover." },
+			morning = { "Morning, darling. The sun is up and my convertible is not yet camera-ready. $PRICE, quickly." },
+			night = { "After dark? Divine. The neon sparkles in my reflection, but my car still needs a shine. $PRICE." },
+			rain = { "Rain on my convertible? Absolutely not. Fix it for $PRICE before the photographers arrive." },
+			call = { "Can you come within 5 minutes? A photographer is outside and my roof is covered in seagull." },
+			regular = { "Darling, you're back! Same look as last time, $PRICE. Fabulous, as always." },
 			early = { "Do I know you? Exactly." },
 			busy = { "Darling, finish your little project first." },
 			locked = { "I only hire the best. Come back with a higher Craft level." },
@@ -517,6 +583,11 @@ local lots: { Lot } = {
 		needs = { track = "street", level = 9 },
 		lines = {
 			offer = { "Arr, word is ye be a slippery one. Scrub me land-ship, matey!" },
+			morning = { "Ahoy at dawn! The salt's still on me land-ship. $PRICE to scrub it, matey?" },
+			night = { "Night watch, matey! The stars are out and so is the mud. $PRICE to chase it off." },
+			rain = { "Rain on me ship! Soaked to the bone, I am. $PRICE to dry her out, matey?" },
+			call = { "Can you come within 5 minutes, matey? The parrot has got into the mop bucket again." },
+			regular = { "Ah, me favourite scallywag! Same job, $PRICE. The parrot still owes ye a biscuit." },
 			early = { "I don't know ye from a barnacle." },
 			busy = { "Finish yer voyage first." },
 			locked = { "I only trust scallywags of renown. Cause a bit more mischief." },
@@ -561,6 +632,11 @@ local lots: { Lot } = {
 		item = { name = "jewelled biscuit tin", value = 1080, color = Color3.fromRGB(150, 40, 70), size = Vector3.new(1.8, 1.4, 1.8) },
 		lines = {
 			offer = { "My limousine has crumbs from 1998. Remove them. Gently. They have history." },
+			morning = { "Good morning. The limousine is sulking about the dew. $PRICE, and do mind the crumbs." },
+			night = { "Working late? Very well. The crumbs from 1998 are hard to see by night. $PRICE, kindly." },
+			rain = { "Rain! The limousine has lost its shine and some of its dignity. $PRICE to restore both?" },
+			call = { "Can you come within 5 minutes? A biscuit is stuck in the back seat and I have a guest." },
+			regular = { "Back again, my good friend. The limousine asks for you by name. $PRICE, and the crumbs stay put." },
 			early = { "Have we been introduced? No. Good day." },
 			busy = { "I shall wait. I have biscuits." },
 			locked = { "A Baron requires a more accomplished scrubber." },
@@ -587,6 +663,11 @@ local lots: { Lot } = {
 		item = { name = "singing golden harp", value = 1350, color = Color3.fromRGB(240, 200, 80), size = Vector3.new(1, 2.6, 1) },
 		lines = {
 			offer = { "Daaarling! My chariot is DUUUSTY! Save it before my matinee!" },
+			morning = { "Darling, it's MORNING! My chariot has dew and drama. $PRICE to bring back the sparkle?" },
+			night = { "Night! The matinee was a triumph and my chariot is still DUSTY. $PRICE, darling, quickly." },
+			rain = { "It's RAINING! My chariot is now a soggy sonnet. $PRICE to save my matinee?" },
+			call = { "Can you come within 5 minutes, darling? My chariot is parked on the wrong side of the square." },
+			regular = { "My darling, you're back! Same glorious shine, $PRICE. I've told the whole theatre about you." },
 			early = { "No autographs, no washing!" },
 			busy = { "Finiiish your current performance first!" },
 			locked = { "You're still a chorus sponge, darling. Practise." },
@@ -613,6 +694,11 @@ local lots: { Lot } = {
 		item = { name = "solid gold robot", value = 1710, color = Color3.fromRGB(240, 195, 60), size = Vector3.new(1.2, 2, 1) },
 		lines = {
 			offer = { "I built an app that reminds you your car is dirty. It won't stop screaming." },
+			morning = { "Good morning! My app says it's morning and my car is dusty. Thanks, app. $PRICE to calm it down?" },
+			night = { "Night! My app says cars get dirtier after dark. Is that true? $PRICE to find out." },
+			rain = { "My app says it's raining and my car is a mess. Shall I book you for $PRICE?" },
+			call = { "Can you come within 5 minutes? My app has spotted a bird on my roof. Urgent. Probably." },
+			regular = { "Back again! Five stars, as my app predicted. Same job, $PRICE, obviously." },
 			early = { "You're not in my calendar. My calendar is a robot." },
 			busy = { "You're busy. I'll disrupt something else." },
 			locked = { "My car is version 2.0. Your skills are still in beta." },
@@ -640,6 +726,11 @@ local lots: { Lot } = {
 		needs = { track = "craft", level = 15 },
 		lines = {
 			offer = { "The Gala is near. My carriage must sparkle enough to blind a swan." },
+			morning = { "Good morning. The Gala is in six hours and my carriage looks like a stable. $PRICE, quickly." },
+			night = { "A night visit? How thrilling. Even candlelight needs a clean carriage. $PRICE, if you please." },
+			rain = { "Rain has splashed my carriage like a toddler with paint. $PRICE to make it Gala-ready?" },
+			call = { "Can you come within 5 minutes? A swan has looked at my carriage and frowned. Hurry." },
+			regular = { "You return! My carriage has been waiting like a debutante. $PRICE, and no nonsense." },
 			early = { "One does not open the door to just anyone." },
 			busy = { "One will wait. One dislikes it." },
 			locked = { "Only a true master may touch the royal paint. More Craft, please." },
@@ -667,6 +758,11 @@ local lots: { Lot } = {
 		needs = { track = "street", level = 15 },
 		lines = {
 			offer = { "I made the dirt vanish! ...No, it's still there. Make it vanish for real." },
+			morning = { "Morning! Gerald the rabbit has already chewed the wax. $PRICE to put the shine back?" },
+			night = { "Gerald is asleep and I'm not. The car needs shining even after dark. $PRICE, please." },
+			rain = { "Gerald hates rain, and so does my car. $PRICE to make us both happy again?" },
+			call = { "Can you come within 5 minutes? Gerald has found a sponge and is making a point." },
+			regular = { "Ah, Gerald's favourite detailer! Same as usual, $PRICE. Gerald asks for a carrot." },
 			early = { "I foresee... you leaving." },
 			busy = { "Finish your trick first." },
 			locked = { "I share secrets only with legends of mischief. Not yet." },
@@ -726,6 +822,35 @@ local reviews: { { string } } = {
 	},
 }
 
+-- Reviews for a rainy day: rain streaks, muddy tyres and puddles.
+local reviewsRain: { { string } } = {
+	{
+		"Streaks on the windscreen, mud on the tyres, and my dignity in a puddle.",
+		"The rain got here before you did. I'd like a refund from the weather, please.",
+		"Tyres still brown, paint still grey, and now my umbrella is dirty too.",
+	},
+	{
+		"Half the streaks are gone. The other half invited friends.",
+		"You missed the tyres completely. They're still brown and it's still pouring.",
+		"Cleaner than the puddle next to it. Just.",
+	},
+	{
+		"Good enough for a rainy Tuesday. The tyres are clean, the streaks are not.",
+		"Shiny in places, soggy in others. Brave work in the wet, though.",
+		"A few streaks left. But I have wet trousers, so nobody's perfect today.",
+	},
+	{
+		"The rain ran straight off the paint, and the tyres look gorgeous.",
+		"Clean tyres and hardly a streak. The puddle outside is jealous.",
+		"Brilliant work in the drizzle. My car has never looked so happy in a puddle.",
+	},
+	{
+		"Even the rain gave up and went home. The tyres are shining!",
+		"No streaks, shiny tyres, and I stood under the umbrella to admire it. Superb!",
+		"The rain slid off like a sulky cat. Best detail I've ever had in the wet!",
+	},
+}
+
 -- Freeze everything, including the tables inside.
 local function deepFreeze(value: any)
 	if type(value) == "table" then
@@ -743,7 +868,7 @@ for _, lot in lots do
 	byId[lot.id] = lot
 end
 
-local Clients: ClientsType = { lots = lots, byId = byId, reviews = reviews }
+local Clients: ClientsType = { lots = lots, byId = byId, reviews = reviews, reviewsRain = reviewsRain }
 deepFreeze(Clients)
 
 return Clients

@@ -63,6 +63,7 @@ export type SaveData = {
 	loot: { [string]: number }, -- client id -> how many of their item
 	trophies: { [string]: boolean },
 	missions: MissionData,
+	regulars: { [string]: number }, -- client id -> good jobs done for them (4 stars or more)
 	stats: Stats,
 	lastSeen: number,
 }
@@ -92,6 +93,7 @@ function SaveTypes.new(): SaveData
 		loot = {},
 		trophies = {},
 		missions = { active = {}, progress = {}, done = {} },
+		regulars = {},
 		stats = { jobs = 0, fiveStars = 0, stolen = 0, giftsOpened = 0, returned = 0 },
 		lastSeen = 0,
 	}

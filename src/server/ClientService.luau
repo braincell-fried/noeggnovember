@@ -14,14 +14,18 @@ local Economy = require(script.Parent.Economy)
 local Growth = require(script.Parent.Growth)
 local JobService = require(script.Parent.JobService)
 local Npc = require(script.Parent.Npc)
+local PlayerData = require(script.Parent.PlayerData)
 local PlayerUtil = require(script.Parent.PlayerUtil)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
+local BookingRules = require(ReplicatedStorage.Shared.BookingRules)
 local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
+local DayCycle = require(ReplicatedStorage.Shared.DayCycle)
 local Pricing = require(ReplicatedStorage.Shared.Pricing)
 local Progress = require(ReplicatedStorage.Shared.Progress)
+local SaveTypes = require(ReplicatedStorage.Shared.SaveTypes)
 local Suspicion = require(ReplicatedStorage.Shared.Suspicion)
 
 local JobState = ReplicatedStorage:WaitForChild("JobState")
@@ -37,6 +41,21 @@ local REFUSE_WAIT = 30
 local STASH_TIME = 3
 local WALK_SPEED = 6
 local CHASE_SPEED = 14
+
+-- The hour and weather the server publishes in GameState (nil until they are set).
+local function dayEffects(): DayCycle.Effects
+	local hour = GameState:GetAttribute("Hour")
+	local weather = GameState:GetAttribute("Weather")
+	return DayCycle.effects(
+		if type(hour) == "number" then hour else nil,
+		if type(weather) == "string" then weather else nil
+	)
+end
+
+-- A regular has done 3 good jobs for this client (Bookings counts them).
+local function isRegular(data: SaveTypes.SaveData, clientId: string): boolean
+	return BookingRules.isRegular(data.regulars[clientId])
+end
 
 export type Availability = "open" | "early" | "busy"
 
@@ -97,10 +116,19 @@ local ClientService = {}
 local clients: { [string]: Client } = {}
 local job: Job? = nil
 local hooks: Hooks? = nil
-local finishedListeners: { (clientId: string, players: { Player }, stars: number, stole: { [Player]: boolean }) -> () } =
-	{}
+type FinishedListener = (
+	clientId: string,
+	players: { Player },
+	stars: number,
+	stole: { [Player]: boolean },
+	price: number
+) -> ()
+type SoldListener = (player: Player, value: number, sold: { [string]: number }) -> ()
+
+local startedListeners: { (clientId: string, player: Player) -> () } = {}
+local finishedListeners: { FinishedListener } = {}
 local stoleListeners: { (clientId: string, player: Player) -> () } = {}
-local soldListeners: { (player: Player, value: number) -> () } = {}
+local soldListeners: { SoldListener } = {}
 
 -- The next line of one kind, taken in turn.
 local function line(client: Client, kind: string): string
@@ -258,6 +286,8 @@ local function finishJob(current: Job, player: Player)
 
 	local proKit = current.kit == "pro"
 	local stole = table.clone(current.thieves)
+	-- Rain adds 10% for the mud. Read once, here, when the car is handed over.
+	local weatherPay = dayEffects().pay
 
 	clearJob(current)
 	client.cooldownUntil = os.clock() + Config.JOB_COOLDOWN
@@ -267,14 +297,14 @@ local function finishJob(current: Job, player: Player)
 	Company.changeReputation(Pricing.reputationChange(stars))
 	for _, payee in payees do
 		-- Each worker's own bonuses apply to their share. jobPaid uses up the wax, so it comes after.
-		local amount = math.floor(share * Growth.payMultiplier(payee, proKit))
+		local amount = math.floor(share * Growth.payMultiplier(payee, proKit) * weatherPay)
 		if amount > 0 and Economy.addCash(payee, amount) then
 			JobEvent:FireClient(payee, "JobDone", amount)
 		end
 		Growth.jobPaid(payee, { city = client.data.city, stars = stars })
 	end
 
-	local reviews = Clients.reviews[stars]
+	local reviews = (if GameState:GetAttribute("Weather") == "rain" then Clients.reviewsRain else Clients.reviews)[stars]
 	local review = reviews[math.random(#reviews)]
 	DialogService.notifyAll(
 		string.format("%s %s \"%s\"", client.data.name, string.rep("★", stars), review),
@@ -295,7 +325,7 @@ local function finishJob(current: Job, player: Player)
 		h.onFinished(client.data.id, payees, current.starter)
 	end
 	for _, listener in finishedListeners do
-		task.spawn(listener, client.data.id, payees, stars, stole)
+		task.spawn(listener, client.data.id, payees, stars, stole, current.price)
 	end
 end
 
@@ -413,6 +443,9 @@ local function accept(client: Client, player: Player, price: number)
 	if h then
 		h.onAccepted(client.data.id, player)
 	end
+	for _, listener in startedListeners do
+		task.spawn(listener, client.data.id, player)
+	end
 end
 
 local function offer(client: Client, player: Player)
@@ -423,8 +456,19 @@ local function offer(client: Client, player: Player)
 	end
 	local fair = client.data.fair or 0
 	local greeting = line(client, "offer")
+	local data = PlayerData.get(player)
 	if client.data.id == "victor" and client.data.lines.badGreet and GameState:GetAttribute("Path") == "bad" then
 		greeting = line(client, "badGreet")
+	elseif data and data.introDone then
+		-- After the story intro only: a regular gets a warm line, otherwise the time and weather greet you.
+		local hour = GameState:GetAttribute("Hour")
+		local weather = GameState:GetAttribute("Weather")
+		local kind = if type(hour) == "number" and type(weather) == "string" then DayCycle.greeting(hour, weather) else nil
+		if isRegular(data, client.data.id) then
+			greeting = line(client, "regular")
+		elseif kind then
+			greeting = line(client, kind)
+		end
 	end
 	greeting = (string.gsub(greeting, "%$PRICE", "$" .. fair))
 
@@ -444,7 +488,8 @@ local function offer(client: Client, player: Player)
 	local low, high, step = Pricing.quoteRange(fair)
 	DialogService.ask(player, {
 		speaker = client.data.name,
-		text = greeting .. " What's your price?",
+		-- Some greetings already name the fair price.
+		text = greeting .. (if string.find(greeting, "$" .. fair, 1, true) then " Or name your price." else " What's your price?"),
 		quote = { min = low, max = high, step = step, suggested = math.clamp(low + math.floor((fair - low) / step) * step, low, high) },
 	}, function(quote)
 		if not Pricing.isValidQuote(fair, quote) then
@@ -694,22 +739,27 @@ local function updateOwner(current: Job, now: number)
 	end)
 end
 
+local GLASS_LIMIT = 8 -- most window panes one sight check will look through
+
 -- Can the owner see this root part? Only walls and doors block the view.
+-- Window glass does not block it, and at night the owner sees less far.
 local function canSee(client: Client, root: BasePart): boolean
 	local eye = client.npc:eye()
 	local look = client.npc:look()
 	local position = root.Position
+	local effects = dayEffects()
 	if
 		not Suspicion.canSee(
 			{ x = eye.X, y = eye.Y, z = eye.Z },
 			{ x = look.X, z = look.Z },
 			{ x = position.X, y = position.Y, z = position.Z },
-			SIGHT_RANGE,
+			SIGHT_RANGE * effects.sight,
 			SIGHT_HALF_ANGLE
 		)
 	then
 		return false
 	end
+	local house = client.record.pedestal.Parent
 	local ignore: { Instance } = { client.itemPart }
 	for _, player in Players:GetPlayers() do
 		if player.Character then
@@ -723,7 +773,19 @@ local function canSee(client: Client, root: BasePart): boolean
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
-	return Workspace:Raycast(eye, position - eye, params) == nil
+	-- Glass panes in their own house are skipped one by one. Roblox still hits them (CanCollide is on).
+	for _ = 1, GLASS_LIMIT do
+		local hit = Workspace:Raycast(eye, position - eye, params)
+		if hit == nil then
+			return true
+		end
+		if hit.Instance.Name ~= "Glass" or house == nil or not hit.Instance:IsDescendantOf(house) then
+			return false
+		end
+		table.insert(ignore, hit.Instance)
+		params.FilterDescendantsInstances = ignore
+	end
+	return false
 end
 
 local function updateSuspicion(current: Job, now: number, dt: number)
@@ -824,9 +886,12 @@ function ClientService.epoch(clientId: string): number
 end
 
 -- Other systems can follow what happens in jobs.
-function ClientService.onJobFinished(
-	listener: (clientId: string, players: { Player }, stars: number, stole: { [Player]: boolean }) -> ()
-)
+function ClientService.onJobStarted(listener: (clientId: string, player: Player) -> ())
+	table.insert(startedListeners, listener)
+end
+
+-- price is what was agreed for the whole job.
+function ClientService.onJobFinished(listener: FinishedListener)
 	table.insert(finishedListeners, listener)
 end
 
@@ -834,17 +899,31 @@ function ClientService.onStolen(listener: (clientId: string, player: Player) -> 
 	table.insert(stoleListeners, listener)
 end
 
-function ClientService.onSold(listener: (player: Player, value: number) -> ())
+-- sold is what was in the stash: client id -> how many of their item.
+function ClientService.onSold(listener: SoldListener)
 	table.insert(soldListeners, listener)
+end
+
+-- Could a job for this client be booked right now? (Story and level rules are not checked.)
+function ClientService.canBook(clientId: string): boolean
+	local client = clients[clientId]
+	local now = os.clock()
+	return client ~= nil
+		and (job == nil or job.client ~= client)
+		and now >= client.bannedUntil
+		and now >= client.refusedUntil
+		and now >= client.cooldownUntil
 end
 
 -- Sells the player's whole stash (to Lucky or a shady giver). Returns what it paid.
 function ClientService.sellLoot(player: Player): number
+	local data = PlayerData.get(player)
+	local sold = if data then table.clone(data.loot) else {}
 	local paid = Growth.sellLoot(player)
 	if paid > 0 then
 		DialogService.notify(player, string.format("Sold your loot for $%d.", paid), "good")
 		for _, listener in soldListeners do
-			task.spawn(listener, player, paid)
+			task.spawn(listener, player, paid, sold)
 		end
 	end
 	return paid
@@ -867,7 +946,7 @@ function ClientService.prepareCity(cityId: string)
 			local carX = data.houseSize.X / 2 + 8
 			local position = record.cframe:PointToWorldSpace(Vector3.new(carX, 0, 16))
 			local model, body, tires =
-				CarBuilder.build(position, data.carColor or Color3.new(0.5, 0.5, 0.5), carFolder)
+				CarBuilder.build(position, data.carColor or Color3.new(0.5, 0.5, 0.5), carFolder, id)
 			model.Name = "Car_" .. id
 			JobService.prepare(id, model, body, tires)
 		end

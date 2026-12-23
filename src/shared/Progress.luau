@@ -20,6 +20,7 @@ type ProgressModule = {
 	toolPower: (level: number) -> number,
 	VAN_COST: { number },
 	vanCost: (currentTier: number) -> number?,
+	vanLevel: (tier: number) -> number,
 	POLISHER_COST: number,
 	PRO_PAY: number,
 }
@@ -164,6 +165,18 @@ local function vanCost(currentTier: number): number?
 	return VAN_COST[currentTier + 1]
 end
 
+-- The Craft or Street level you need before you can buy a van, by van number (1, 2 or 3).
+-- Van 1 needs no level. Van 2 needs level 12 and van 3 needs level 20 (the higher of Craft and Street).
+-- Bad input: NaN and numbers below 2 give 1 (no level needed); anything else that is not 2 gives 20.
+local function vanLevel(tier: number): number
+	if tier ~= tier or tier < 2 then
+		return 1
+	elseif tier == 2 then
+		return 12
+	end
+	return 20
+end
+
 local Progress: ProgressModule = {
 	MAX_LEVEL = MAX_LEVEL,
 	xpFor = xpFor,
@@ -178,6 +191,7 @@ local Progress: ProgressModule = {
 	toolPower = toolPower,
 	VAN_COST = VAN_COST,
 	vanCost = vanCost,
+	vanLevel = vanLevel,
 	POLISHER_COST = 6000,
 	PRO_PAY = 0.25,
 }

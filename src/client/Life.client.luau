@@ -19,7 +19,8 @@ local AIR_TOUCH = 8
 local AIR_OTHER = 18
 local AIR_NEAR = 5 -- never closer than this to the camera
 local AIR_FAR = 34
-local FISH_MAX = 8
+local FISH_TOUCH = 4
+local FISH_OTHER = 8
 local FISH_RANGE = 130
 local CHECK_SECONDS = 0.25
 
@@ -156,7 +157,7 @@ local KOI = {
 }
 
 local fish: { Fish } = {}
-for index = 1, FISH_MAX do
+for index = 1, if touch() then FISH_TOUCH else FISH_OTHER do
 	local color = KOI[(index - 1) % #KOI + 1]
 	local model = Instance.new("Model")
 	model.Name = "Koi"
@@ -253,6 +254,12 @@ end
 
 -- Running ----------------------------------------------------------------------------
 
+-- Dust and petals do not float about in the rain.
+local function raining(): boolean
+	local gameState = ReplicatedStorage:FindFirstChild("GameState")
+	return gameState ~= nil and gameState:GetAttribute("Weather") == "rain"
+end
+
 -- Nothing drifts in front of the player's eyes while cleaning, talking or in a menu.
 local function busy(): boolean
 	if player:GetAttribute("InMenu") == true or player:GetAttribute("InDialog") == true then
@@ -300,7 +307,7 @@ local function step(dt: number)
 		if mood and mood.air ~= airKind then
 			dressAir(mood.air, eye)
 		end
-		airFolder.Parent = if reduced or airKind == "" or busy() then nil else folder
+		airFolder.Parent = if reduced or airKind == "" or busy() or raining() then nil else folder
 	end
 
 	table.clear(moved)

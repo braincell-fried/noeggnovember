@@ -36,6 +36,7 @@ local DICTIONARIES: { [string]: string } = {
 	active = "boolean",
 	progress = "number",
 	done = "boolean",
+	regulars = "number",
 }
 
 -- Copies what arrived onto a fresh save, so every field exists and has the right kind.

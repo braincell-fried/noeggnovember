@@ -169,12 +169,12 @@ local function giveTools(player: Player)
 	end
 end
 
--- Every car has the same patches in the same places, so these lists are worked out for
--- the first car only and shared by all of them. Keyed by layer name ("Body", "Tires").
+-- Cars of the same kind have the same patches in the same places, so these lists are worked
+-- out for the first one only and shared. Keyed by kind of car and layer ("sedanBody").
 local sharedNeighbours: { [string]: { [number]: { { number } } } } = {}
 
-local function neighboursFor(layerName: string, patches: { BasePart }, radii: { number }): { [number]: { { number } } }
-	local shared = sharedNeighbours[layerName]
+local function neighboursFor(listKey: string, patches: { BasePart }, radii: { number }): { [number]: { { number } } }
+	local shared = sharedNeighbours[listKey]
 	if shared then
 		return shared
 	end
@@ -203,12 +203,12 @@ local function neighboursFor(layerName: string, patches: { BasePart }, radii: { 
 		end
 		neighbours[radius] = perPatch
 	end
-	sharedNeighbours[layerName] = neighbours
+	sharedNeighbours[listKey] = neighbours
 	return neighbours
 end
 
 -- Builds a Layer from a folder of patches. `radii` lists every tool radius that works on it.
-local function buildLayer(layerName: string, folder: Folder, patches: { BasePart }, radii: { number }): Layer
+local function buildLayer(listKey: string, folder: Folder, patches: { BasePart }, radii: { number }): Layer
 	local indexOf: { [BasePart]: number } = {}
 	for index, patch in patches do
 		indexOf[patch] = index
@@ -219,7 +219,7 @@ local function buildLayer(layerName: string, folder: Folder, patches: { BasePart
 		patches = patches,
 		grid = DirtGrid.new(#patches),
 		indexOf = indexOf,
-		neighbours = neighboursFor(layerName, patches, radii),
+		neighbours = neighboursFor(listKey, patches, radii),
 	}
 end
 
@@ -456,11 +456,12 @@ function JobService.prepare(clientId: string, car: Model, body: { BasePart }, ti
 			end
 		end
 	end
+	local kind = tostring(car:GetAttribute("CarType"))
 	cars[clientId] = {
 		model = car,
 		layers = {
-			Body = buildLayer("Body", car:FindFirstChild("Dirt") :: Folder, body, radii.Body),
-			Tires = buildLayer("Tires", car:FindFirstChild("Tires") :: Folder, tires, radii.Tires),
+			Body = buildLayer(kind .. "Body", car:FindFirstChild("Dirt") :: Folder, body, radii.Body),
+			Tires = buildLayer(kind .. "Tires", car:FindFirstChild("Tires") :: Folder, tires, radii.Tires),
 		},
 	}
 end

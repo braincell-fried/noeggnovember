@@ -105,6 +105,12 @@ function Goals.objective(data: SaveData, cityId: string): string
 	if cost then
 		for _, city in Cities.list do
 			if city.vanTier == data.van + 1 then
+				-- Never say "you can buy" while the Craft or Street level is still too low.
+				local needed = Progress.vanLevel(data.van + 1)
+				local have = math.max(Progress.levelOf(data.craftXp), Progress.levelOf(data.streetXp))
+				if have < needed then
+					return string.format("Van %d for %s needs Craft or Street level %d", data.van + 1, city.name, needed)
+				end
 				if data.cash >= cost then
 					return string.format("You can buy the van for %s! PHONE > Upgrades", city.name)
 				end

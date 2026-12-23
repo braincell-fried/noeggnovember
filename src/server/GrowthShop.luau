@@ -81,6 +81,14 @@ function GrowthShop.buyVan(player: Player)
 		notify(player, "You already have the best van.", "info")
 		return
 	end
+	-- The next van needs a level in Craft or Street (whichever is higher). Checked before paying.
+	local tier = data.van + 1
+	local needed = Progress.vanLevel(tier)
+	local best = math.max(GrowthCore.levelOf(player, "craft"), GrowthCore.levelOf(player, "street"))
+	if best < needed then
+		notify(player, string.format("Van %d needs Craft or Street level %d.", tier, needed), "bad")
+		return
+	end
 	if not pay(player, price) then
 		return
 	end

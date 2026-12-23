@@ -51,6 +51,12 @@ local function render(context: UiKit.Context)
 				text = string.format("Needs van %d%s. Buy it under Upgrades.", city.vanTier, if price then " (" .. Goals.money(price) .. ")" else ""),
 				color = UiKit.BAD,
 			})
+			-- The van itself needs a Craft or Street level (the higher one counts).
+			local needed = Progress.vanLevel(city.vanTier)
+			local have = math.max(Progress.levelOf(data.craftXp), Progress.levelOf(data.streetXp))
+			if have < needed then
+				table.insert(lines, { text = string.format("Van %d needs Craft or Street level %d.", city.vanTier, needed), color = UiKit.BAD })
+			end
 			if team then
 				table.insert(lines, { text = "Or ride along if a teammate has that van." })
 			end

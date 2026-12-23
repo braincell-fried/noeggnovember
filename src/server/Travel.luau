@@ -16,6 +16,7 @@ local VanBuilder = require(script.Parent.VanBuilder)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Cities = require(ReplicatedStorage.Shared.Cities)
+local Progress = require(ReplicatedStorage.Shared.Progress)
 local Skins = require(ReplicatedStorage.Shared.Skins)
 
 local HOME = "rustwood"
@@ -88,6 +89,15 @@ end
 
 -- Travelling -----------------------------------------------------------------
 
+-- What the van stop says when a city needs a van you do not have: the van and the level it needs.
+local function vanHint(city: Cities.City): string
+	local needed = Progress.vanLevel(city.vanTier)
+	if needed <= 1 then
+		return string.format("You need van %d: buy it under PHONE > Upgrades.", city.vanTier)
+	end
+	return string.format("You need van %d: buy it under PHONE > Upgrades, at Craft or Street level %d.", city.vanTier, needed)
+end
+
 -- You may drive there with your own van, or ride in a teammate's.
 local function hasRide(player: Player, city: Cities.City): boolean
 	if city.vanTier <= 0 then
@@ -109,7 +119,7 @@ local function refusal(player: Player, city: Cities.City): string?
 	elseif JobService.isContributor(player) then
 		return "Finish the job you are working on first."
 	elseif not hasRide(player, city) then
-		return string.format("%s needs a level %d van.", city.name, city.vanTier)
+		return vanHint(city)
 	end
 	return nil
 end
@@ -183,7 +193,7 @@ local function checkBorder(player: Player)
 				settle(player, city.id)
 			else
 				moveTo(player, here)
-				DialogService.notify(player, string.format("%s is a long way. You need a level %d van.", city.name, city.vanTier), "bad")
+				DialogService.notify(player, string.format("%s is a long way. %s", city.name, vanHint(city)), "bad")
 			end
 			return
 		end

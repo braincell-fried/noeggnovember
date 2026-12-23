@@ -156,6 +156,14 @@ check("vanCost: negative tier gives nil", Progress.vanCost(-1) == nil)
 check("vanCost: fractional tier gives nil", Progress.vanCost(0.5) == nil)
 check("vanCost: NaN gives nil", Progress.vanCost(NAN) == nil)
 
+-- vanLevel
+check("vanLevel: van 1 needs no level", Progress.vanLevel(1) == 1)
+check("vanLevel: van 2 needs level 12", Progress.vanLevel(2) == 12)
+check("vanLevel: van 3 needs level 20", Progress.vanLevel(3) == 20)
+check("vanLevel: no van (0) needs no level", Progress.vanLevel(0) == 1)
+check("vanLevel: a level a player can really reach", Progress.vanLevel(3) <= Progress.MAX_LEVEL)
+check("vanLevel: NaN needs no level", Progress.vanLevel(NAN) == 1)
+
 -- Summary
 print(string.format("Progress tests: %d passed, %d failed", passed, failed))
 if failed > 0 then

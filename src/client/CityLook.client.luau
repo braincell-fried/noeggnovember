@@ -1,6 +1,7 @@
 --!strict
--- The light and air of the city this player is in: sky, haze, glow, colour and water.
--- Also switches lamps on only when the camera is near them, to save phones.
+-- The light and air of the city this player is in: sky, haze, glow, colour and water,
+-- following the server's hour and weather (GameState attributes "Hour" and "Weather").
+-- Also lights lamps and windows at dark, and only near the camera, to save phones.
 -- Client only, so two players in two cities each see their own.
 
 local CollectionService = game:GetService("CollectionService")
@@ -12,7 +13,9 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
-local Mood = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Mood"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Mood = require(Shared:WaitForChild("Mood"))
+local DayCycle = require(Shared:WaitForChild("DayCycle"))
 
 -- The place's own effects may still be arriving; without them we would make second ones.
 if not game:IsLoaded() then
@@ -20,6 +23,8 @@ if not game:IsLoaded() then
 end
 
 local TRAVEL_SECONDS = 1.5
+local LOOK_STEP = 0.25 -- how often the light follows the clock
+local WEATHER_SECONDS = 8 -- a change of weather is eased over this long
 local LIGHT_DISTANCE = 110
 local LIGHT_CHECK = 0.5
 local LIGHTS_TOUCH = 14
@@ -105,20 +110,16 @@ local function set(target: Instance, goal: { [string]: any }, instantly: boolean
 	end
 end
 
-local function apply(city: string, instantly: boolean)
-	local mood = Mood[city]
-	if not mood then
-		return
-	end
+local function apply(look: DayCycle.CityMood, instantly: boolean)
 	set(Lighting, {
-		ClockTime = mood.clockTime,
-		Brightness = mood.brightness,
-		Ambient = colour(mood.ambient),
-		OutdoorAmbient = colour(mood.outdoorAmbient),
-		ExposureCompensation = mood.exposure,
-		ShadowSoftness = mood.shadowSoftness,
+		ClockTime = look.clockTime,
+		Brightness = look.brightness,
+		Ambient = colour(look.ambient),
+		OutdoorAmbient = colour(look.outdoorAmbient),
+		ExposureCompensation = look.exposure,
+		ShadowSoftness = look.shadowSoftness,
 	}, instantly)
-	local air = mood.atmosphere
+	local air = look.atmosphere
 	set(atmosphere, {
 		Density = air.density,
 		Offset = air.offset,
@@ -127,15 +128,15 @@ local function apply(city: string, instantly: boolean)
 		Color = colour(air.color),
 		Decay = colour(air.decay),
 	}, instantly)
-	set(bloom, { Intensity = mood.bloom.intensity, Size = mood.bloom.size, Threshold = mood.bloom.threshold }, instantly)
+	set(bloom, { Intensity = look.bloom.intensity, Size = look.bloom.size, Threshold = look.bloom.threshold }, instantly)
 	set(grade, {
-		Brightness = mood.colour.brightness,
-		Contrast = mood.colour.contrast,
-		Saturation = mood.colour.saturation,
-		TintColor = colour(mood.colour.tint),
+		Brightness = look.colour.brightness,
+		Contrast = look.colour.contrast,
+		Saturation = look.colour.saturation,
+		TintColor = colour(look.colour.tint),
 	}, instantly)
-	set(sunRays, { Intensity = mood.sunRays.intensity, Spread = mood.sunRays.spread }, instantly)
-	local water = mood.water
+	set(sunRays, { Intensity = look.sunRays.intensity, Spread = look.sunRays.spread }, instantly)
+	local water = look.water
 	set(Workspace.Terrain, {
 		WaterColor = colour(water.color),
 		WaterReflectance = water.reflectance,
@@ -145,42 +146,124 @@ local function apply(city: string, instantly: boolean)
 	}, instantly)
 end
 
+-- The hour and weather ---------------------------------------------------------------
+
+local shown: string? = nil -- the city on screen
+local hour: number? = nil -- nil until the server has a clock: then each city's own hour
+local weather: DayCycle.Weather = "clear"
+local oldWeather: DayCycle.Weather = "clear"
+local blend = 1 -- from the old weather to the new one, 0 to 1
+local weatherKnown = false
+local travelling = 0 -- seconds left of the fade to a new city
+
+-- Follows the server's two attributes. The hour is eased forwards (also past midnight).
+local function follow()
+	local gameState = ReplicatedStorage:FindFirstChild("GameState")
+	if not gameState then
+		return
+	end
+	local target = gameState:GetAttribute("Hour")
+	if type(target) == "number" then
+		local now = hour
+		if not now then
+			hour = target
+		else
+			local ahead = (target - now) % 24
+			-- more than half a day "ahead" means the clock was set back: just jump
+			if ahead > 12 or ahead < 0.002 then
+				hour = target
+			else
+				hour = (now + ahead * 0.5) % 24
+			end
+		end
+	end
+	local sky = gameState:GetAttribute("Weather")
+	if sky == "clear" or sky == "cloudy" or sky == "rain" then
+		if sky ~= weather then
+			oldWeather = weather
+			weather = sky
+			blend = if weatherKnown then 0 else 1
+		end
+		weatherKnown = true
+	end
+end
+
+local function lookNow(city: string): DayCycle.CityMood
+	local mood = Mood[city]
+	local at = hour or mood.clockTime
+	local look = DayCycle.look(mood, at, weather)
+	if blend < 1 then
+		look = DayCycle.mix(DayCycle.look(mood, at, oldWeather), look, blend)
+	end
+	return look
+end
+
 -- The first look appears at once (Rustwood until the server says where we are); after
 -- that, travelling fades from one city to the next.
-local shown: string? = nil
-
 local function onCity()
 	local city = player:GetAttribute("City")
 	if type(city) ~= "string" or city == shown or not Mood[city] then
 		return
 	end
-	apply(city, shown == nil)
+	if shown then
+		travelling = TRAVEL_SECONDS
+	end
+	apply(lookNow(city), shown == nil)
 	shown = city
 end
 
+follow()
 player:GetAttributeChangedSignal("City"):Connect(onCity)
 onCity()
 if not shown then
-	apply("rustwood", true)
+	apply(lookNow("rustwood"), true)
 end
+
+task.spawn(function()
+	while true do
+		local passed = task.wait(LOOK_STEP)
+		follow()
+		blend = math.min(1, blend + passed / WEATHER_SECONDS)
+		if travelling > 0 then
+			travelling -= passed -- leave the fade to finish
+		else
+			apply(lookNow(shown or "rustwood"), true)
+		end
+	end
+end)
 
 -- Lamps ------------------------------------------------------------------------------
 
 type Lamp = { light: PointLight, distance: number }
 
--- Only the nearest lamps shine. Tagged parts stream in and out, so look again each time.
+-- What each glowing part is made of by day.
+local function dayMaterial(part: BasePart): Enum.Material
+	return if part.Name == "Lantern" then Enum.Material.SmoothPlastic else Enum.Material.Glass
+end
+
+-- Lamps and windows glow when it is dark (in Neon Bay always), and only the nearest
+-- lamps cast light. Tagged parts stream in and out, so look again each time.
 local function cullLights()
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
 	end
 	local eye = camera.CFrame.Position
+	local at = hour
+	local glowing = at == nil or shown == "neon" or DayCycle.isDark(at)
 	local near: { Lamp } = {}
 	for _, part in CollectionService:GetTagged("CityGlow") do
+		if not part:IsA("BasePart") then
+			continue
+		end
+		local material = if glowing then Enum.Material.Neon else dayMaterial(part)
+		if part.Material ~= material then
+			part.Material = material
+		end
 		local light = part:FindFirstChildOfClass("PointLight")
-		if light and part:IsA("BasePart") then
+		if light then
 			local distance = (part.Position - eye).Magnitude
-			if distance <= LIGHT_DISTANCE then
+			if glowing and distance <= LIGHT_DISTANCE then
 				table.insert(near, { light = light, distance = distance })
 			else
 				light.Enabled = false

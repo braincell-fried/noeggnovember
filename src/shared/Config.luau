@@ -101,19 +101,19 @@ local Config: ConfigType = {
 	FACING_MIN_DOT = 0.2,
 
 	TOOLS = {
-		Sponge = { displayName = "Sponge", range = 8, radius = 1.6, amount = 0.15, cooldown = 0, hold = true },
-		Bucket = { displayName = "Bucket", range = 12, radius = 3.2, amount = 0.6, cooldown = 0.6, hold = false },
+		Sponge = { displayName = "Sponge", range = 8, radius = 1.45, amount = 0.15, cooldown = 0, hold = true },
+		Bucket = { displayName = "Bucket", range = 12, radius = 2.95, amount = 0.6, cooldown = 0.6, hold = false },
 		TireBrush = { displayName = "Tire brush", range = 7, radius = 0, amount = 0.06, cooldown = 0, hold = true },
 		PressureWasher = {
 			displayName = "Pressure washer",
 			range = 16,
-			radius = 2.4,
+			radius = 2.15,
 			amount = 0.25,
 			cooldown = 0,
 			hold = true,
 		},
-		FoamCannon = { displayName = "Foam cannon", range = 14, radius = 3, amount = 0.34, cooldown = 0, hold = true },
-		Polisher = { displayName = "Wax polisher", range = 8, radius = 2, amount = 0.22, cooldown = 0, hold = true },
+		FoamCannon = { displayName = "Foam cannon", range = 14, radius = 2.7, amount = 0.34, cooldown = 0, hold = true },
+		Polisher = { displayName = "Wax polisher", range = 8, radius = 1.9, amount = 0.22, cooldown = 0, hold = true },
 	},
 
 	KITS = {

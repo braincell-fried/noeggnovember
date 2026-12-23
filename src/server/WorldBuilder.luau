@@ -9,6 +9,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Cities = require(ReplicatedStorage.Shared.Cities)
 local CityDecor = require(script.Parent.CityDecor)
+local Interiors = require(script.Parent.Interiors)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local TreeBuilder = require(script.Parent.TreeBuilder)
 local Water = require(script.Parent.Water)
@@ -402,6 +403,9 @@ local function buildLot(parent: Instance, data: Clients.Lot, cityOrigin: Vector3
 		plate.CanCollide = false
 		addSign(plate, data.name)
 	end
+
+	-- Furniture inside (decorative parts only, see Interiors).
+	Interiors.build(folder, origin, data, index)
 
 	local function isInside(position: Vector3): boolean
 		local p = origin:PointToObjectSpace(position)

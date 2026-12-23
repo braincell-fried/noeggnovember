@@ -1,9 +1,14 @@
 --!strict
--- A blocky computer-controlled person. Every part is anchored; one shared loop moves
--- only the people who are walking or swinging, so standing still costs nothing.
+-- A computer-controlled person. The server only moves an invisible anchored root; the limbs hang
+-- on joints and every player's game animates them (People.client). Standing still costs nothing.
 
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local PersonRig = require(ReplicatedStorage.Shared.PersonRig)
+local PersonShape = require(ReplicatedStorage.Shared.PersonShape)
 
 export type Look = {
 	shirt: Color3,
@@ -11,24 +16,15 @@ export type Look = {
 	purse: Color3?, -- carried in the right hand
 }
 
-type Piece = {
-	part: BasePart,
-	offset: CFrame, -- position relative to the root
-	pivot: Vector3?, -- arms only: the shoulder they swing around
-}
-
 type Data = {
 	model: Model,
 	root: BasePart,
-	pieces: { Piece },
 	position: Vector3, -- where the feet are
 	facing: Vector3, -- flat direction
 	points: { Vector3 }?,
 	nextPoint: number,
 	speed: number,
 	onDone: (() -> ())?,
-	swinging: boolean,
-	clock: number,
 	bubble: TextLabel,
 	bubbleGui: BillboardGui,
 	bubbleId: number,
@@ -37,32 +33,23 @@ type Data = {
 }
 
 local ROOT_HEIGHT = 3 -- root centre above the feet
-local SKIN = Color3.fromRGB(235, 190, 150)
 
 local Npc = {}
 Npc.__index = Npc
 
 export type Npc = typeof(setmetatable({} :: Data, Npc))
 
--- The people who need updating each frame.
+-- The people who are walking.
 local active: { [Npc]: boolean } = {}
 
--- Moves every part to match the person's position, facing and arm swing.
-local function place(self: Npc)
+local function rootPlace(self: Npc): CFrame
 	local centre = self.position + Vector3.new(0, ROOT_HEIGHT, 0)
-	local base = CFrame.lookAt(centre, centre + self.facing)
-	local angle = if self.swinging then math.sin(self.clock * 14) * 1.4 else 0
+	return CFrame.lookAt(centre, centre + self.facing)
+end
 
-	self.root.CFrame = base
-	for _, piece in self.pieces do
-		local offset = piece.offset
-		local pivot = piece.pivot
-		if pivot and angle ~= 0 then
-			local turn = CFrame.new(pivot) * CFrame.Angles(angle, 0, 0) * CFrame.new(-pivot)
-			offset = turn * offset
-		end
-		piece.part.CFrame = base * offset
-	end
+-- Only the root moves; the joints carry the rest along.
+local function place(self: Npc)
+	self.root.CFrame = rootPlace(self)
 end
 
 -- Turns toward a flat direction (ignores tiny ones).
@@ -74,7 +61,6 @@ local function turnTo(self: Npc, direction: Vector3)
 end
 
 local function step(self: Npc, dt: number)
-	self.clock += dt
 	local points = self.points
 	if points then
 		local target = points[self.nextPoint]
@@ -98,7 +84,7 @@ local function step(self: Npc, dt: number)
 		end
 	end
 	place(self)
-	if not self.points and not self.swinging then
+	if not self.points then
 		active[self] = nil
 	end
 end
@@ -108,6 +94,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 		step(npc, dt)
 	end
 end)
+
+local function rgb(c: Color3): PersonShape.RGB
+	return { r = math.round(c.R * 255), g = math.round(c.G * 255), b = math.round(c.B * 255) }
+end
 
 local function makeBillboard(name: string, size: UDim2, height: number, parent: BasePart): BillboardGui
 	local gui = Instance.new("BillboardGui")
@@ -122,43 +112,14 @@ local function makeBillboard(name: string, size: UDim2, height: number, parent: 
 end
 
 function Npc.new(name: string, position: Vector3, look: Look): Npc
-	local model = Instance.new("Model")
-	model.Name = name
+	local figure = PersonShape.figure(name, {
+		shirt = rgb(look.shirt),
+		hair = rgb(look.hair),
+		purse = if look.purse then rgb(look.purse) else nil,
+	})
+	local rig = PersonRig.build(name, figure, true)
+	local model, root = rig.model, rig.root
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	local function make(partName: string, size: Vector3, color: Color3): Part
-		local part = Instance.new("Part")
-		part.Name = partName
-		part.Size = size
-		part.Color = color
-		part.Material = Enum.Material.SmoothPlastic
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.Parent = model
-		return part
-	end
-
-	local root = make("Root", Vector3.new(1, 1, 1), look.shirt)
-	root.Transparency = 1
-
-	local pieces: { Piece } = {}
-	local function add(partName: string, size: Vector3, color: Color3, offset: Vector3, pivot: Vector3?)
-		table.insert(pieces, { part = make(partName, size, color), offset = CFrame.new(offset), pivot = pivot })
-	end
-
-	local trousers = Color3.fromRGB(60, 60, 75)
-	add("Torso", Vector3.new(2, 2, 1), look.shirt, Vector3.new(0, 0, 0))
-	add("Head", Vector3.new(1.3, 1.3, 1.3), SKIN, Vector3.new(0, 1.65, 0))
-	add("Hair", Vector3.new(1.45, 0.5, 1.45), look.hair, Vector3.new(0, 2.45, 0.05))
-	add("LeftLeg", Vector3.new(0.9, 2, 0.9), trousers, Vector3.new(-0.5, -2, 0))
-	add("RightLeg", Vector3.new(0.9, 2, 0.9), trousers, Vector3.new(0.5, -2, 0))
-	add("LeftArm", Vector3.new(0.7, 2, 0.7), look.shirt, Vector3.new(-1.4, 0, 0), Vector3.new(-1.4, 0.8, 0))
-	add("RightArm", Vector3.new(0.7, 2, 0.7), look.shirt, Vector3.new(1.4, 0, 0), Vector3.new(1.4, 0.8, 0))
-	if look.purse then
-		add("Purse", Vector3.new(0.6, 0.8, 1), look.purse, Vector3.new(1.5, -1.3, 0), Vector3.new(1.4, 0.8, 0))
-	end
 
 	-- Speech bubble.
 	local bubbleGui = makeBillboard("Bubble", UDim2.fromOffset(220, 70), 5, root)
@@ -190,26 +151,29 @@ function Npc.new(name: string, position: Vector3, look: Look): Npc
 	fill.BorderSizePixel = 0
 	fill.Parent = back
 
-	model.PrimaryPart = root
 	local self: Npc = setmetatable({
 		model = model,
-		root = root :: BasePart,
-		pieces = pieces,
+		root = root,
 		position = Vector3.new(position.X, 0, position.Z),
 		facing = Vector3.new(0, 0, -1),
 		points = nil :: { Vector3 }?,
 		nextPoint = 1,
 		speed = 0,
 		onDone = nil :: (() -> ())?,
-		swinging = false,
-		clock = 0,
 		bubble = bubble,
 		bubbleGui = bubbleGui,
 		bubbleId = 0,
 		meterGui = meterGui,
 		meterFill = fill,
 	}, Npc)
-	place(self)
+	-- Put every limb in place once; from now on only the root is moved.
+	local parts: { BasePart }, places: { CFrame } = {}, {}
+	root.CFrame = rootPlace(self)
+	PersonRig.place(figure, root.CFrame, {}, rig.parts, parts, places)
+	for index, part in parts do
+		part.CFrame = places[index]
+	end
+	CollectionService:AddTag(model, "Person")
 	model.Parent = Workspace
 	return self
 end
@@ -248,21 +212,18 @@ function Npc.say(self: Npc, text: string, seconds: number)
 	local id = self.bubbleId
 	self.bubble.Text = text
 	self.bubbleGui.Enabled = true
+	self.model:SetAttribute("Talking", true)
 	task.delay(seconds, function()
 		if self.bubbleId == id then
 			self.bubbleGui.Enabled = false
+			self.model:SetAttribute("Talking", false)
 		end
 	end)
 end
 
--- Arm and purse swinging.
+-- Angry arm waving (each player's game draws it).
 function Npc.swing(self: Npc, on: boolean)
-	self.swinging = on
-	if on then
-		active[self] = true
-	else
-		place(self)
-	end
+	self.model:SetAttribute("Angry", on)
 end
 
 -- Shows the suspicion meter (0 to 100), or hides it with nil.

@@ -44,11 +44,23 @@ local function render(context: UiKit.Context)
 				where = city.name
 			end
 		end
+		-- Van 2 and 3 also need a level in Craft or Street (the higher one counts).
+		local needed = Progress.vanLevel(data.van + 1)
+		local have = math.max(Progress.levelOf(data.craftXp), Progress.levelOf(data.streetXp))
+		local lines: { UiKit.Line } = { { text = "Drive to " .. where .. ": bigger houses, better pay.", color = UiKit.WHITE } }
+		local button: UiKit.ButtonSpec? = nil
+		if have < needed then
+			table.insert(lines, { text = string.format("Needs Craft or Street level %d and %s. You are level %d.", needed, Goals.money(vanPrice), have), color = UiKit.BAD })
+			local blocked: UiKit.ButtonSpec = { key = "van", text = string.format("Needs level %d", needed), color = UiKit.BLUE, enabled = false, onClick = function() end }
+			button = blocked
+		else
+			button = buy(context, "van", vanPrice, "buyVan", nil)
+		end
 		UiKit.card(context, {
 			title = string.format("Van %d", data.van + 1),
-			lines = { { text = "Drive to " .. where .. ": bigger houses, better pay.", color = UiKit.WHITE } },
+			lines = lines,
 			bar = data.cash / vanPrice,
-			button = buy(context, "van", vanPrice, "buyVan", nil),
+			button = button,
 		})
 	else
 		UiKit.card(context, { title = "Van 3: the best there is", lines = { { text = "Every city is open to you." } } })

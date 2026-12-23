@@ -23,6 +23,13 @@ ToolEffects.streams = {
 	FoamCannon = { color = Color3.fromRGB(255, 255, 255), width0 = 0.25, width1 = 1.3 },
 } :: { [string]: { color: Color3, width0: number, width1: number } }
 
+-- The fanned-out edges of a spray: how far they wander from the aim spot (studs),
+-- how wide they get, and the colour of their mist and splash.
+ToolEffects.jets = {
+	PressureWasher = { color = Color3.fromRGB(200, 228, 255), width = 0.5, spread = 0.55 },
+	FoamCannon = { color = Color3.fromRGB(255, 255, 255), width = 1, spread = 0.9 },
+} :: { [string]: { color: Color3, width: number, spread: number } }
+
 -- Makes the particle emitter for a tool (Enabled false: we only use Emit).
 function ToolEffects.emitter(toolName: string, parent: Attachment): ParticleEmitter
 	local emitter = Instance.new("ParticleEmitter")
