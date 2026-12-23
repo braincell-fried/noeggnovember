@@ -9,8 +9,12 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CollectionService = game:GetService("CollectionService")
+
 local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
+local Facade = require(ReplicatedStorage.Shared.Facade)
+local HouseTrim = require(script.Parent.HouseTrim)
 
 -- These must match WorldBuilder.
 local LOT_Z = 16 -- how far a house's own origin is from the middle of the street
@@ -31,10 +35,15 @@ local WARM = rgb(255, 214, 130) -- a lit window
 local SMOOTH = Enum.Material.SmoothPlastic
 local NEON = Enum.Material.Neon
 local BRICK = Enum.Material.Brick
-local SLATE = Enum.Material.Slate
+local SHINGLES = Enum.Material.RoofShingles
+local TILES = Enum.Material.ClayRoofTiles
+local GLASS = Enum.Material.Glass
+local FOIL = Enum.Material.Foil
+local PAVEMENT = Enum.Material.Pavement
 local CONCRETE = Enum.Material.Concrete
 local PLANKS = Enum.Material.WoodPlanks
 local GRASS = Enum.Material.Grass
+local LEAVES = Enum.Material.LeafyGrass
 
 -- A flat rectangle of ground, in city coordinates.
 type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -317,7 +326,7 @@ local function rustHouse(kit: Kit, house: House)
 	local roof = pick(RUST_ROOFS, i)
 	local rise = if half > 15 then 7 else 4.5
 	local y0, zMid = h + 0.9, FRONT_Z + depth / 2
-	ridgeAlong(kit, base, 0, y0, zMid, half * 2 + 1.6, depth + 2, rise, roof, SLATE)
+	ridgeAlong(kit, base, 0, y0, zMid, half * 2 + 1.6, depth + 2, rise, roof, SHINGLES)
 
 	-- A mismatched patch, laid flat on the front slope.
 	local run = depth / 2 + 1
@@ -333,7 +342,7 @@ local function rustHouse(kit: Kit, house: House)
 
 	windowFrame(kit, house, rgb(205, 195, 170), pick({ rgb(95, 125, 120), rgb(150, 90, 70), rgb(120, 125, 90) }, i))
 
-	sideWindow(kit, house, rgb(120, 145, 165), nil)
+	sideWindow(kit, house, rgb(140, 165, 185), nil, GLASS)
 	if house.lot.kind ~= "pawn" then
 		-- A sheet of tin over the door and name plate, hanging a bit crooked.
 		local cframe = base * CFrame.new(-4, 10.35, 12.9) * CFrame.Angles(-0.16, 0, if i % 2 == 0 then 0.04 else -0.04)
@@ -403,7 +412,7 @@ end
 
 local function rustwood(kit: Kit)
 	local base = kit.base
-	pavements(kit, rgb(135, 132, 124), CONCRETE)
+	pavements(kit, rgb(150, 147, 138), PAVEMENT)
 	-- Cracks and odd replacement slabs, lying just on top of the pavement.
 	for n = 0, 8 do
 		local x = -150 + n * 42
@@ -460,7 +469,7 @@ local MAPLE_ROOFS = { rgb(178, 72, 62), rgb(70, 100, 150), rgb(92, 92, 100), rgb
 local FLOWERS = { rgb(240, 90, 110), rgb(255, 205, 70), rgb(190, 120, 230), rgb(255, 150, 190) }
 
 local function hedge(kit: Kit, base: CFrame, x0: number, x1: number, z0: number, z1: number, tall: number)
-	box(kit, base, "Hedge", x0, x1, 0, tall, z0, z1, HEDGE, GRASS)
+	box(kit, base, "Hedge", x0, x1, 0, tall, z0, z1, HEDGE, LEAVES)
 end
 
 local function mapleHouse(kit: Kit, house: House)
@@ -468,26 +477,26 @@ local function mapleHouse(kit: Kit, house: House)
 	local roof = pick(MAPLE_ROOFS, i)
 	local y0, zMid = h + 0.9, FRONT_Z + depth / 2
 	if i % 2 == 0 then
-		ridgeFacing(kit, base, 0, y0, zMid, half * 2 + 2, depth + 1.6, 7, roof, SLATE)
+		ridgeFacing(kit, base, 0, y0, zMid, half * 2 + 2, depth + 1.6, 7, roof, TILES)
 		box(kit, base, "AtticWindow", -1.8, 1.8, y0 + 1.2, y0 + 4, zMid - depth / 2 - 1, zMid - depth / 2 - 0.75, WHITE)
 	else
-		ridgeAlong(kit, base, 0, y0, zMid, half * 2 + 2, depth + 2.4, 6, roof, SLATE)
+		ridgeAlong(kit, base, 0, y0, zMid, half * 2 + 2, depth + 2.4, 6, roof, SHINGLES)
 		box(kit, base, "Chimney", half * 0.45, half * 0.45 + 2, y0 + 1, y0 + 8, zMid + 1.5, zMid + 3.5, rgb(170, 90, 75), BRICK)
 	end
 	box(kit, base, "Eaves", -half - 0.4, half + 0.4, h - 0.1, h + 0.75, 13.6, 14.1, WHITE)
 
 	-- Porch: a little pointed hood over the name plate, on two slim posts.
-	ridgeFacing(kit, base, -4, 10.15, 12.4, 8.4, 3.4, 1.8, roof, SLATE)
+	ridgeFacing(kit, base, -4, 10.15, 12.4, 8.4, 3.4, 1.8, roof, SHINGLES)
 	for _, x in { -7.7, -0.3 } do
 		box(kit, base, "PorchPost", x - 0.2, x + 0.2, 0, 10.15, 10.9, 11.3, WHITE)
 	end
 
 	windowFrame(kit, house, WHITE, roof)
-	sideWindow(kit, house, rgb(160, 205, 235), WHITE)
+	sideWindow(kit, house, rgb(175, 220, 245), WHITE, GLASS)
 
 	box(kit, base, "FlowerBed", 0.3, 7, 0, 0.8, 12.4, 13.9, rgb(120, 80, 55), PLANKS)
-	box(kit, base, "Flowers", 0.6, 3.6, 0.8, 1.5, 12.7, 13.6, pick(FLOWERS, i), GRASS)
-	box(kit, base, "Flowers", 3.7, 6.7, 0.8, 1.35, 12.7, 13.6, pick(FLOWERS, i + 1), GRASS)
+	box(kit, base, "Flowers", 0.6, 3.6, 0.8, 1.5, 12.7, 13.6, pick(FLOWERS, i), LEAVES)
+	box(kit, base, "Flowers", 3.7, 6.7, 0.8, 1.35, 12.7, 13.6, pick(FLOWERS, i + 1), LEAVES)
 
 	frontStrips(kit, house, function(x0, x1, z)
 		hedge(kit, base, x0, x1, z - 0.6, z + 0.6, 1.8)
@@ -500,7 +509,7 @@ end
 
 local function gableHouse(kit: Kit, x: number, z: number, wallColor: Color3, roof: Color3, tall: number)
 	solid(box(kit, kit.base, "FarHouse", x - 9, x + 9, 0, tall, z - 7, z + 7, wallColor))
-	ridgeFacing(kit, kit.base, x, tall, z, 20, 15, 7, roof, SLATE)
+	ridgeFacing(kit, kit.base, x, tall, z, 20, 15, 7, roof, TILES)
 	local front = if z > 0 then z - 7 else z + 7
 	box(kit, kit.base, "FarWindows", x - 6, x + 6, tall - 5, tall - 2, front - 0.2, front + 0.2, rgb(150, 200, 235))
 end
@@ -516,9 +525,9 @@ local function gazebo(kit: Kit, x: number, z: number)
 			box(kit, base, "GazeboPost", x + dx - 0.3, x + dx + 0.3, 0.6, 7.5, z + dz - 0.3, z + dz + 0.3, WHITE)
 		end
 	end
-	drum(kit, base, "GazeboRoof", x, 7.5, z, 14, 1.2, rgb(178, 72, 62), SLATE)
-	drum(kit, base, "GazeboRoof", x, 8.7, z, 9, 1.4, rgb(178, 72, 62), SLATE)
-	ball(kit, base, "GazeboKnob", x, 10.8, z, 2, GOLD)
+	drum(kit, base, "GazeboRoof", x, 7.5, z, 14, 1.2, rgb(178, 72, 62), TILES)
+	drum(kit, base, "GazeboRoof", x, 8.7, z, 9, 1.4, rgb(178, 72, 62), TILES)
+	ball(kit, base, "GazeboKnob", x, 10.8, z, 2, GOLD, FOIL)
 end
 
 local function playground(kit: Kit, x: number, z: number)
@@ -541,14 +550,14 @@ end
 
 local function maple(kit: Kit)
 	local base = kit.base
-	pavements(kit, rgb(200, 196, 186), CONCRETE)
+	pavements(kit, rgb(212, 208, 198), PAVEMENT)
 	roadLines(kit, WHITE)
 	for _, house in kit.houses do
 		mapleHouse(kit, house)
 	end
 	borders(kit, function(x, z0, z1)
 		hedge(kit, base, x - 0.7, x + 0.7, z0, z1, 2.4)
-		ball(kit, base, "Bush", x, 2.2, if z0 > 0 then z0 + 0.5 else z1 - 0.5, 2.8, HEDGE, GRASS)
+		ball(kit, base, "Bush", x, 2.2, if z0 > 0 then z0 + 0.5 else z1 - 0.5, 2.8, HEDGE, LEAVES)
 	end)
 	gazebo(kit, 42, 57)
 	playground(kit, -40, -62)
@@ -664,7 +673,7 @@ end
 
 local function neonBay(kit: Kit)
 	local base = kit.base
-	pavements(kit, rgb(105, 90, 135), CONCRETE)
+	pavements(kit, rgb(125, 108, 158), CONCRETE)
 	for _, z in { -12.45, 12.45 } do
 		box(kit, base, "Kerb", kit.city.streetFrom, kit.city.streetTo, 0.22, 0.34, z - 0.2, z + 0.2, if z < 0 then PINK else CYAN, NEON)
 	end
@@ -687,32 +696,24 @@ local function neonBay(kit: Kit)
 	end
 	box(kit, base, "Rail", -170, -18, 3.2, 3.6, -77.7, -76.9, WHITE)
 	box(kit, base, "Rail", -4, 170, 3.2, 3.6, -77.7, -76.9, WHITE)
-	box(kit, base, "Foam", -185, 185, 0.04, 0.22, -96, -92, WHITE)
-	local sea = box(kit, base, "Sea", -185, 185, 0.04, 0.16, -200, -96, rgb(40, 150, 200))
-	sea.Reflectance = 0.15
-	for n = 0, 4 do
-		local x = -140 + n * 68
-		local z = -112 - (n * 17) % 44
-		box(kit, base, "Wave", x - 7, x + 7, 0.16, 0.3, z - 0.5, z + 0.5, rgb(190, 235, 245))
-	end
 	solid(box(kit, base, "Pier", -16, -6, 1.6, 2.4, -158, -77.8, rgb(150, 108, 72), PLANKS))
 	for n = 0, 3 do
 		local z = -94 - n * 20
 		for _, x in { -15, -7 } do
-			box(kit, base, "PierPost", x - 0.6, x + 0.6, 0, 1.6, z - 0.6, z + 0.6, rgb(100, 72, 52), PLANKS)
+			box(kit, base, "PierPost", x - 0.6, x + 0.6, -12, 1.6, z - 0.6, z + 0.6, rgb(100, 72, 52), PLANKS)
 		end
 		box(kit, base, "PierPole", -15.8, -15.4, 2.4, 7, z - 0.2, z + 0.2, DARK)
 		ball(kit, base, "PierLamp", -15.6, 7.6, z, 1.4, WARM, NEON)
 	end
 	box(kit, base, "PierHut", -18, -4, 2.4, 9, -156, -144, rgb(255, 140, 170))
-	ridgeFacing(kit, base, -11, 9, -150, 16, 13, 6, rgb(60, 200, 210))
+	ridgeFacing(kit, base, -11, 9, -150, 16, 13, 6, rgb(60, 200, 210), SHINGLES)
 	for n, x in { -150, -108, -62, 40, 86, 138 } do
 		umbrella(kit, x, -85, pick(NEONS, n))
 	end
-	-- A sailing boat out in the bay.
-	box(kit, base, "Boat", 46, 64, 0.2, 3, -138, -132, WHITE)
-	box(kit, base, "Mast", 54.7, 55.3, 3, 22, -135.3, -134.7, DARK)
-	wedge(kit, base, 55, 5, -130.7, 0.4, 16, 8, math.pi, PINK)
+	-- A sailing boat out in the bay, sitting a little way down in the water.
+	box(kit, base, "Boat", 46, 64, -0.6, 2.2, -138, -132, WHITE)
+	box(kit, base, "Mast", 54.7, 55.3, 2.2, 21.2, -135.3, -134.7, DARK)
+	wedge(kit, base, 55, 4.2, -130.7, 0.4, 16, 8, math.pi, PINK)
 
 	-- North: lit windows on the city's towers, and more towers between and beyond them.
 	for n, prop in kit.city.props do
@@ -738,7 +739,7 @@ local GOLD_ROOFS = { rgb(70, 82, 130), rgb(70, 130, 115), rgb(132, 62, 76) }
 
 local function topiary(kit: Kit, base: CFrame, x: number, z: number)
 	drum(kit, base, "Urn", x, 0, z, 2, 1.4, MARBLE, Enum.Material.Marble)
-	ball(kit, base, "Topiary", x, 2.5, z, 2.4, HEDGE, GRASS)
+	ball(kit, base, "Topiary", x, 2.5, z, 2.4, HEDGE, LEAVES)
 end
 
 local function goldHouse(kit: Kit, house: House)
@@ -754,18 +755,18 @@ local function goldHouse(kit: Kit, house: House)
 		end
 	end
 	box(kit, base, "Beam", -half - 0.6, half + 0.6, h - 0.7, h + 1.25, 11.6, 13.95, MARBLE, Enum.Material.Marble)
-	box(kit, base, "GoldBand", -half - 0.7, half + 0.7, h + 1.25, h + 1.7, 11.5, 14.05, GOLD)
+	box(kit, base, "GoldBand", -half - 0.7, half + 0.7, h + 1.25, h + 1.7, 11.5, 14.05, GOLD, FOIL)
 	ridgeFacing(kit, base, -1, h + 1.7, 12.8, math.min(half * 1.3, 26), 2.2, 5, MARBLE, Enum.Material.Marble)
-	ball(kit, base, "Finial", -1, h + 7.5, 12.8, 1.8, GOLD)
+	ball(kit, base, "Finial", -1, h + 7.5, 12.8, 1.8, GOLD, FOIL)
 
 	if i % 2 == 1 then
 		-- A dome on a round drum.
 		drum(kit, base, "DomeDrum", 0, y0, zMid + 2, 13, 4.5, MARBLE, Enum.Material.Marble)
 		ball(kit, base, "Dome", 0, y0 + 4.7, zMid + 2, 11.5, roof)
-		box(kit, base, "Spire", -0.35, 0.35, y0 + 10, y0 + 13.5, zMid + 1.65, zMid + 2.35, GOLD)
+		box(kit, base, "Spire", -0.35, 0.35, y0 + 10, y0 + 13.5, zMid + 1.65, zMid + 2.35, GOLD, FOIL)
 	else
-		ridgeAlong(kit, base, 0, h + 1.05, zMid + 2, half * 2 - 3, depth - 5, 7, roof, SLATE)
-		box(kit, base, "RidgeGold", -half + 1.4, half - 1.4, h + 7.7, h + 8.4, zMid + 1.6, zMid + 2.4, GOLD)
+		ridgeAlong(kit, base, 0, h + 1.05, zMid + 2, half * 2 - 3, depth - 5, 7, roof, TILES)
+		box(kit, base, "RidgeGold", -half + 1.4, half - 1.4, h + 7.7, h + 8.4, zMid + 1.6, zMid + 2.4, GOLD, FOIL)
 	end
 
 	windowFrame(kit, house, GOLD, nil)
@@ -778,7 +779,7 @@ local function goldHouse(kit: Kit, house: House)
 	if fits(kit, houseRect(house.lot, -10.8, -8.2, 3.7, 6.3)) then
 		topiary(kit, base, -9.5, 5)
 	end
-	sideWindow(kit, house, rgb(150, 195, 230), GOLD)
+	sideWindow(kit, house, rgb(170, 215, 245), GOLD, GLASS)
 end
 
 local function statue(kit: Kit, x: number, z: number)
@@ -797,7 +798,7 @@ local function elegantTower(kit: Kit, x: number, z: number, tall: number, seed: 
 	local roof = pick(GOLD_ROOFS, seed)
 	solid(drum(kit, base, "Keep", x, 0, z, 16, tall, stone, Enum.Material.Marble))
 	drum(kit, base, "KeepBand", x, tall - 6, z, 17.4, 1.2, GOLD)
-	drum(kit, base, "KeepRoof", x, tall, z, 19, 2, roof, SLATE)
+	drum(kit, base, "KeepRoof", x, tall, z, 19, 2, roof, TILES)
 	ball(kit, base, "KeepDome", x, tall + 2, z, 14, roof)
 	box(kit, base, "KeepSpire", x - 0.5, x + 0.5, tall + 8, tall + 17, z - 0.5, z + 0.5, GOLD)
 end
@@ -830,8 +831,8 @@ local function goldcrest(kit: Kit)
 			local z0, z1 = math.min(side * 62, side * 100), math.max(side * 62, side * 100)
 			box(kit, base, "LawnStripe", x, x + 30, 0.04, 0.1, z0, z1, rgb(116, 172, 112), GRASS)
 		end
-		box(kit, base, "LongHedge", -200, -12, 0, 3, side * 101 - 1, side * 101 + 1, HEDGE, GRASS)
-		box(kit, base, "LongHedge", 12, 200, 0, 3, side * 101 - 1, side * 101 + 1, HEDGE, GRASS)
+		box(kit, base, "LongHedge", -200, -12, 0, 3, side * 101 - 1, side * 101 + 1, HEDGE, LEAVES)
+		box(kit, base, "LongHedge", 12, 200, 0, 3, side * 101 - 1, side * 101 + 1, HEDGE, LEAVES)
 		for n, x in { -188, -88, 88, 188 } do
 			elegantTower(kit, x, side * (138 - n % 2 * 14), 30 + (n * 11 + (if side > 0 then 5 else 0)) % 22, n + (if side > 0 then 1 else 0))
 		end
@@ -875,7 +876,176 @@ local function goldcrest(kit: Kit)
 	end
 end
 
+-- Small things in the grass ----------------------------------------------------
+
+-- Where a part stands, in city coordinates.
+local function footprint(kit: Kit, part: BasePart): Rect
+	local at, size, turn = part.Position - kit.base.Position, part.Size, part.CFrame
+	local rx = (math.abs(turn.RightVector.X) * size.X + math.abs(turn.UpVector.X) * size.Y + math.abs(turn.LookVector.X) * size.Z) / 2
+	local rz = (math.abs(turn.RightVector.Z) * size.X + math.abs(turn.UpVector.Z) * size.Y + math.abs(turn.LookVector.Z) * size.Z) / 2
+	return rect(at.X - rx, at.X + rx, at.Z - rz, at.Z + rz)
+end
+
+-- A clump of `count` leaning blades.
+local function blades(kit: Kit, random: Random, x: number, z: number, count: number, tall: number, wide: number, color: Color3)
+	local first = random:NextNumber(0, 6.28)
+	for n = 1, count do
+		local part = Instance.new("WedgePart")
+		local height = tall * random:NextNumber(0.75, 1.15)
+		part.Size = Vector3.new(0.12, height, wide)
+		part.CFrame = kit.base * CFrame.new(x, 0, z) * CFrame.Angles(0, first + n / count * 6.28, 0) * CFrame.Angles(0.3, 0, 0) * CFrame.new(0, height / 2, 0.1)
+		finish(kit, part, "Blade", color:Lerp(WHITE, random:NextNumber(0, 0.15)), GRASS)
+	end
+end
+
+local function wildflowers(kit: Kit, random: Random, x: number, z: number, count: number, colors: { Color3 })
+	for _ = 1, count do
+		local fx, fz = x + random:NextNumber(-0.9, 0.9), z + random:NextNumber(-0.9, 0.9)
+		local tall = random:NextNumber(0.8, 1.5)
+		box(kit, kit.base, "Stem", fx - 0.06, fx + 0.06, 0, tall, fz - 0.06, fz + 0.06, HEDGE)
+		ball(kit, kit.base, "Bloom", fx, tall, fz, random:NextNumber(0.5, 0.75), colors[random:NextInteger(1, #colors)])
+	end
+end
+
+-- A round thing half sunk in the ground: a stone or a shell.
+local function pebble(kit: Kit, random: Random, name: string, x: number, z: number, across: number, color: Color3, material: Enum.Material?)
+	ball(kit, kit.base, name, x, across * 0.12, z, across * random:NextNumber(0.8, 1.2), color, material)
+end
+
+local function flowerBed(kit: Kit, random: Random, x: number, z: number)
+	box(kit, kit.base, "BedEdge", x - 2.2, x + 2.2, 0, 0.45, z - 1.1, z + 1.1, MARBLE, Enum.Material.Marble)
+	for n = -1, 1 do
+		local color = FLOWERS[random:NextInteger(1, #FLOWERS)]
+		ball(kit, kit.base, "BedFlowers", x + n * 1.3, 0.55, z, random:NextNumber(1.2, 1.6), color, LEAVES)
+	end
+end
+
+type Detail = { count: number, beach: boolean?, build: (kit: Kit, random: Random, x: number, z: number) -> () }
+
+local GREY = rgb(140, 136, 128)
+
+local DETAILS: { [string]: { Detail } } = {
+	rustwood = {
+		{ count = 16, build = function(kit, random, x, z)
+			blades(kit, random, x, z, 3, 1.5, 0.35, rgb(150, 145, 80)) -- weeds
+		end },
+		{ count = 8, build = function(kit, random, x, z)
+			wildflowers(kit, random, x, z, 1, { rgb(250, 210, 70) }) -- dandelions
+		end },
+		{ count = 10, build = function(kit, random, x, z)
+			pebble(kit, random, "Stone", x, z, 1.3, GREY, Enum.Material.Slate)
+		end },
+	},
+	maple = {
+		{ count = 14, build = function(kit, random, x, z)
+			blades(kit, random, x, z, 3, 1.3, 0.4, rgb(110, 175, 80))
+		end },
+		{ count = 12, build = function(kit, random, x, z)
+			wildflowers(kit, random, x, z, 3, FLOWERS)
+		end },
+		{ count = 4, build = function(kit, random, x, z)
+			pebble(kit, random, "Stone", x, z, 1.1, rgb(185, 182, 175), Enum.Material.Slate)
+		end },
+	},
+	neon = {
+		{ count = 14, build = function(kit, random, x, z)
+			blades(kit, random, x, z, 4, 1.2, 0.7, rgb(90, 165, 120)) -- low beach plants
+		end },
+		{ count = 16, beach = true, build = function(kit, random, x, z)
+			pebble(kit, random, "Shell", x, z, 0.7, pick({ rgb(255, 225, 215), rgb(250, 185, 190), rgb(240, 235, 225) }, random:NextInteger(1, 3)))
+		end },
+		{ count = 4, build = function(kit, random, x, z)
+			pebble(kit, random, "Stone", x, z, 1.4, rgb(120, 112, 130), Enum.Material.Slate)
+		end },
+	},
+	goldcrest = {
+		{ count = 12, build = flowerBed },
+		{ count = 14, build = function(kit, random, x, z)
+			blades(kit, random, x, z, 3, 1.2, 0.4, rgb(95, 165, 95))
+		end },
+		{ count = 4, build = function(kit, random, x, z)
+			pebble(kit, random, "Stone", x, z, 1, MARBLE, Enum.Material.Marble)
+		end },
+	},
+}
+
+-- Scatters the city's small details over the lawns, where nothing else stands.
+local function groundDetails(kit: Kit)
+	local details = DETAILS[kit.city.id]
+	if not details then
+		return
+	end
+	local taken: { Rect } = table.clone(kit.clear)
+	for _, part in kit.folder:GetChildren() do
+		if part:IsA("BasePart") then
+			local bottom, top = part.Position.Y - part.Size.Y / 2, part.Position.Y + part.Size.Y / 2
+			if bottom < 0.5 and top > 0.35 then
+				table.insert(taken, footprint(kit, part))
+			end
+		end
+	end
+	local lawn: Kit = { folder = kit.folder, city = kit.city, base = kit.base, houses = kit.houses, clear = taken }
+	local random = Random.new(#kit.houses * 100 + 7)
+	for _, detail in details do
+		for _ = 1, detail.count do
+			for _ = 1, 20 do -- a few tries to find an empty place
+				local side = if random:NextNumber() < 0.5 then -1 else 1
+				local x = random:NextNumber(kit.city.streetFrom, kit.city.streetTo)
+				-- More of them near the street, or all of them along the water.
+				local z = if detail.beach then random:NextNumber(-94, -80) else side * (17.5 + 42 * random:NextNumber() ^ 2)
+				if fitsAround(lawn, x, z, 2.4, 1.3) then
+					detail.build(lawn, random, x, z)
+					table.insert(taken, rect(x - 2.4, x + 2.4, z - 1.3, z + 1.3))
+					break
+				end
+			end
+		end
+	end
+end
+
+-- Paper lanterns strung across the street --------------------------------------
+
+local function lanterns(kit: Kit, soft: { Color3 })
+	local strings, last = 0, -math.huge
+	-- Try spots along the street; a string needs room for a pole on both pavements.
+	for x = kit.city.streetFrom + 20, kit.city.streetTo - 20, 6 do
+		if strings >= 3 then
+			break
+		end
+		if x - last < 66 or not fitsAround(kit, x, 16, 0.3, 0.3) or not fitsAround(kit, x, -16, 0.3, 0.3) then
+			continue
+		end
+		strings += 1
+		last = x
+		local base = kit.base
+		for _, z in { -16, 16 } do
+			box(kit, base, "LanternPole", x - 0.2, x + 0.2, 0, 16.3, z - 0.2, z + 0.2, DARK)
+		end
+		box(kit, base, "LanternString", x - 0.06, x + 0.06, 15.9, 16.02, -16, 16, DARK)
+		for n = 1, 5 do
+			local color = pick(soft, n + strings)
+			local lantern = ball(kit, base, "Lantern", x, 15.1, -15 + n * 5, 1.5, color, NEON)
+			CollectionService:AddTag(lantern, "CityGlow")
+			if ((strings - 1) * 5 + n) % 3 == 0 then
+				local light = Instance.new("PointLight")
+				light.Color = color
+				light.Range = 16
+				light.Brightness = 0.8
+				light.Shadows = false
+				light.Parent = lantern
+			end
+		end
+	end
+end
+
 -- Putting it together ----------------------------------------------------------
+
+local STYLES: { [string]: Facade.Style } = { rustwood = "rust", maple = "maple", neon = "neon", goldcrest = "gold" }
+
+local LANTERNS: { [string]: { Color3 } } = {
+	maple = { rgb(240, 150, 135), rgb(245, 205, 130), rgb(240, 170, 195) },
+	goldcrest = { rgb(245, 200, 120), rgb(240, 225, 175) },
+}
 
 local THEMES: { [string]: (kit: Kit) -> () } = {
 	rustwood = rustwood,
@@ -910,7 +1080,22 @@ function CityDecor.build(parent: Instance, city: Cities.City, lots: { Clients.Lo
 		})
 	end
 
-	theme({ folder = folder, city = city, base = base, houses = houses, clear = keepClearList(city, houses) })
+	local kit: Kit = { folder = folder, city = city, base = base, houses = houses, clear = keepClearList(city, houses) }
+	theme(kit)
+	local soft = LANTERNS[city.id]
+	if soft then
+		lanterns(kit, soft)
+	end
+	for _, house in houses do
+		HouseTrim.build(folder, house.base, STYLES[city.id], {
+			half = house.half,
+			height = house.height,
+			depth = house.depth,
+			kind = house.lot.kind,
+			index = house.index,
+		})
+	end
+	groundDetails(kit)
 	folder.Parent = parent
 end
 

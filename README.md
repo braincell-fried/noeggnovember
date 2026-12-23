@@ -5,7 +5,7 @@ One server is one company (1-4 players, one job at a time). Each player's progre
 Run `rojo serve` in this folder, then click Connect in the Rojo plugin inside Roblox Studio.
 Shared code goes to ReplicatedStorage.Shared, server code to ServerScriptService.Server, client code to StarterPlayerScripts.Client.
 Remotes and the JobState and GameState folders are declared in default.project.json, so they exist before any script runs.
-The template baseplate and SpawnLocation are used as they are; the world is built by code when you press Play.
+Keep the template Baseplate and SpawnLocation. The world is built by code when you press Play, which also paints the Baseplate as grass and cuts the hole for the sea at Neon Bay (only while the game runs).
 
 Press Play (solo) and watch the Output window for "[Game] Ready: <lots> lots, <clients> clients".
 
