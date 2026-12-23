@@ -6,27 +6,22 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Goals = require(script.Parent.Goals)
 local HudLayout = require(script.Parent.HudLayout)
+local SaveStore = require(script.Parent.SaveStore)
+local Toasts = require(script.Parent.Toasts)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Progress = require(Shared:WaitForChild("Progress"))
 local gameState = ReplicatedStorage:WaitForChild("GameState")
 local jobState = ReplicatedStorage:WaitForChild("JobState")
-local notifyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 
 local DARK = Color3.fromRGB(30, 30, 35)
 local WHITE = Color3.fromRGB(255, 255, 255)
-local TOAST_SECONDS = 4
-local TOAST_QUEUE_LIMIT = 12
-local TONES: { [string]: Color3 } = {
-	good = Color3.fromRGB(30, 110, 55),
-	bad = Color3.fromRGB(150, 40, 40),
-	info = Color3.fromRGB(35, 65, 115),
-}
-
 -- Build the interface ----------------------------------------------------------
 
 local gui = Instance.new("ScreenGui")
@@ -106,7 +101,40 @@ end
 local reputationChip = makeChip("Reputation", topRow, 1, Color3.fromRGB(255, 220, 90))
 local heatChip = makeChip("Heat", topRow, 2, Color3.fromRGB(255, 130, 110))
 local lootChip = makeChip("Loot", topRow, 3, Color3.fromRGB(210, 170, 255))
-local vanChip = makeChip("Van", chips, 2, Color3.fromRGB(140, 240, 150))
+
+-- Craft and Street level, each with a bar towards the next level.
+local levelRow = Instance.new("Frame")
+levelRow.Name = "Levels"
+levelRow.BackgroundTransparency = 1
+levelRow.LayoutOrder = 2
+levelRow.Parent = chips
+makeList(levelRow, Enum.FillDirection.Horizontal, HudLayout.ROW_GAP)
+
+local function makeLevelChip(name: string, order: number, color: Color3): (Frame, TextLabel, Frame)
+	local chip = Instance.new("Frame")
+	chip.Name = name
+	chip.LayoutOrder = order
+	chip.BackgroundColor3 = DARK
+	chip.BackgroundTransparency = 0.25
+	chip.BorderSizePixel = 0
+	chip.Size = UDim2.new(0.5, -1, 1, 0)
+	round(chip)
+	local label = makeText("Label", chip, 18)
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.new(1, 0, 1, -4)
+	label.TextColor3 = color
+	local bar = Instance.new("Frame")
+	bar.Name = "Xp"
+	bar.BorderSizePixel = 0
+	bar.BackgroundColor3 = color
+	bar.Position = UDim2.new(0, 4, 1, -5)
+	bar.Parent = chip
+	chip.Parent = levelRow
+	return chip, label, bar
+end
+
+local _, craftLabel, craftBar = makeLevelChip("Craft", 1, Color3.fromRGB(140, 240, 150))
+local _, streetLabel, streetBar = makeLevelChip("Street", 2, Color3.fromRGB(150, 200, 255))
 local carryingChip = makeChip("Carrying", chips, 3, Color3.fromRGB(255, 200, 120))
 
 -- Suspicion meter: red fill with the client's name on top.
@@ -131,12 +159,6 @@ local meterLabel = makeText("Label", meter, 18)
 meterLabel.BackgroundTransparency = 1
 meterLabel.Size = UDim2.fromScale(1, 1)
 meterLabel.ZIndex = 2
-
-local toasts = Instance.new("Frame")
-toasts.Name = "Toasts"
-toasts.BackgroundTransparency = 1
-toasts.Parent = gui
-makeList(toasts, Enum.FillDirection.Vertical, HudLayout.TOAST_GAP)
 
 gui.Parent = playerGui
 
@@ -163,19 +185,7 @@ local function jobRows(): number
 	return if kit then #kit.stages else 0
 end
 
--- 1500 -> "1,500"
-local function withCommas(amount: number): string
-	local text = tostring(math.floor(amount))
-	while true do
-		local replaced, count = string.gsub(text, "^(%d+)(%d%d%d)", "%1,%2")
-		text = replaced
-		if count == 0 then
-			return text
-		end
-	end
-end
-
-local cashValue: IntValue? = nil
+local toasts = Toasts.start(playerGui, jobRows)
 
 -- Waypoint ---------------------------------------------------------------------
 
@@ -233,7 +243,8 @@ end
 
 local function refreshWaypoint()
 	local position = gameState:GetAttribute("ObjectivePos")
-	if typeof(position) == "Vector3" and player:GetAttribute("InDialog") ~= true then
+	local busy = player:GetAttribute("InDialog") == true or player:GetAttribute("InMenu") == true
+	if typeof(position) == "Vector3" and not busy then
 		waypoint.WorldPosition = position
 		marker.Enabled = true
 		updateDistance()
@@ -265,9 +276,14 @@ local function refresh()
 	move(objective, layout.objective)
 	move(chips, layout.chips)
 	move(meter, layout.meter)
-	move(toasts, layout.toasts)
 
+	-- In free play the server sets no objective: show this player's own next goal.
 	local text = readString(gameState, "Objective")
+	local data = SaveStore.get()
+	if text == "" and data and readString(gameState, "Phase") == "free" then
+		local city = readString(player, "City")
+		text = Goals.objective(data, if city ~= "" then city else "rustwood")
+	end
 	objective.Text = text
 	objective.Visible = text ~= ""
 
@@ -276,7 +292,14 @@ local function refresh()
 	reputationChip.Size = third
 	heatChip.Size = third
 	lootChip.Size = third
-	vanChip.Size = UDim2.new(1, 0, 0, layout.chipHeight)
+	levelRow.Size = UDim2.new(1, 0, 0, layout.chipHeight)
+	levelRow.Visible = data ~= nil
+	if data then
+		craftLabel.Text = string.format("Craft %d", Progress.levelOf(data.craftXp))
+		streetLabel.Text = string.format("Street %d", Progress.levelOf(data.streetXp))
+		craftBar.Size = UDim2.new(Progress.share(data.craftXp), -8 * Progress.share(data.craftXp), 0, 3)
+		streetBar.Size = UDim2.new(Progress.share(data.streetXp), -8 * Progress.share(data.streetXp), 0, 3)
+	end
 	carryingChip.Size = UDim2.new(1, 0, 0, layout.chipHeight)
 
 	local reputation = gameState:GetAttribute("Reputation")
@@ -291,12 +314,6 @@ local function refresh()
 	setChip(lootChip, loot > 0, string.format("Loot: %d", loot))
 	local carrying = readString(player, "Carrying")
 	setChip(carryingChip, carrying ~= "", "Carrying: " .. carrying)
-	local cash = cashValue
-	setChip(
-		vanChip,
-		readString(gameState, "Phase") == "free" and cash ~= nil,
-		string.format("Van: $%s / $%s", withCommas(if cash then cash.Value else 0), withCommas(Config.VAN_PRICE))
-	)
 	chips.Visible = not covered
 
 	local suspicion = math.clamp(readNumber(gameState, "Suspicion", -1), -1, 100)
@@ -308,63 +325,11 @@ local function refresh()
 	refreshWaypoint()
 end
 
--- Toasts -----------------------------------------------------------------------
-
-type Message = { text: string, tone: string }
-
-local waiting: { Message } = {}
-local showing: { TextLabel } = {}
-local toastOrder = 0
-
--- Fills free toast slots from the queue, and sizes the ones on screen.
-local function pumpToasts()
-	local size = gui.AbsoluteSize
-	if size.X <= 0 or size.Y <= 0 then
-		return
-	end
-	local layout = HudLayout.compute(size.X, size.Y, jobRows(), player:GetAttribute("InDialog") == true)
-
-	while #showing < layout.toastMax and #waiting > 0 do
-		local message = table.remove(waiting, 1) :: Message
-		toastOrder += 1
-		local toast = makeText("Toast", toasts, 18)
-		toast.LayoutOrder = toastOrder
-		toast.BackgroundColor3 = TONES[message.tone]
-		toast.BackgroundTransparency = 0.05
-		toast.Text = message.text
-		table.insert(showing, toast)
-		task.delay(TOAST_SECONDS, function()
-			local index = table.find(showing, toast)
-			if index then
-				table.remove(showing, index)
-			end
-			toast:Destroy()
-			pumpToasts()
-		end)
-	end
-
-	for index, toast in showing do
-		toast.Size = UDim2.new(1, 0, 0, layout.toastHeight)
-		toast.Visible = index <= layout.toastMax
-	end
-end
-
-notifyRemote.OnClientEvent:Connect(function(text: any, tone: any)
-	if type(text) ~= "string" or text == "" or type(tone) ~= "string" or not TONES[tone] then
-		return
-	end
-	if #waiting >= TOAST_QUEUE_LIMIT then
-		table.remove(waiting, 1)
-	end
-	table.insert(waiting, { text = text, tone = tone })
-	pumpToasts()
-end)
-
 -- Updates ----------------------------------------------------------------------
 
 local function refreshAll()
 	refresh()
-	pumpToasts()
+	toasts.refresh()
 end
 
 for _, name in
@@ -372,24 +337,21 @@ for _, name in
 do
 	gameState:GetAttributeChangedSignal(name):Connect(refresh)
 end
-for _, name in { "Heat", "Carrying", "Loot" } do
+for _, name in { "Heat", "Carrying", "Loot", "City" } do
 	player:GetAttributeChangedSignal(name):Connect(refresh)
 end
 player:GetAttributeChangedSignal("InDialog"):Connect(refreshAll)
+player:GetAttributeChangedSignal("InMenu"):Connect(function()
+	gui.Enabled = player:GetAttribute("InMenu") ~= true
+	refreshAll()
+end)
 for _, name in { "Active", "Kit" } do
 	jobState:GetAttributeChangedSignal(name):Connect(refreshAll)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshAll)
 
--- The cash value is created by the server a moment after joining.
-task.spawn(function()
-	local cash = player:WaitForChild("leaderstats"):WaitForChild("Cash")
-	if cash:IsA("IntValue") then
-		cashValue = cash
-		cash.Changed:Connect(refresh)
-		refresh()
-	end
-end)
+-- Levels and the next goal come from the saved data.
+SaveStore.onChanged(refresh)
 
 -- Distance on the marker, 4 times a second.
 task.spawn(function()

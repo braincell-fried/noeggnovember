@@ -1,10 +1,12 @@
 --!strict
--- Builds the whole street out of simple anchored blocks: road, houses, doors, pedestals.
--- Each house is described in its own "local" space, where -Z points at the street.
+-- Builds every city out of simple anchored blocks: ground, road, houses, doors, props.
+-- Each house is described in its own "local" space, where -Z points at the street, and is
+-- placed relative to the middle of its city's street.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 
 local FRONT_Z = 14 -- local z of the outside of the front wall
@@ -12,6 +14,8 @@ local WALL = 1 -- wall thickness
 local DOOR_X = -4 -- local x of the middle of the doorway
 local DOOR_WIDTH = 5
 local DOOR_HEIGHT = 8
+local GROUND_DEPTH = 320 -- z size of each city's ground slab
+local GROUND_MARGIN = 40 -- ground beyond both ends of the street
 
 export type Lot = {
 	data: Clients.Lot,
@@ -26,9 +30,17 @@ export type Lot = {
 	isInside: (position: Vector3) -> boolean,
 }
 
+export type CityRecord = {
+	data: Cities.City,
+	folder: Folder,
+	vanSpot: Vector3, -- world position of the parked van (on the ground)
+	arrival: Vector3, -- where a traveller's feet land
+}
+
 export type World = {
 	folder: Folder,
 	lots: { [string]: Lot },
+	cities: { [string]: CityRecord },
 }
 
 local WorldBuilder = {}
@@ -126,14 +138,89 @@ local function buildDisplayCars(parent: Instance, origin: CFrame, backZ: number)
 	end
 end
 
-local function buildLot(parent: Instance, data: Clients.Lot): Lot
+-- Decoration ----------------------------------------------------------------
+
+-- A piece of scenery. Small or leafy pieces can be walked through, and never block
+-- a client's view (sight checks ignore anything that can't be queried).
+local function deco(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, solid: boolean): Part
+	local part = block(parent, name, size, cframe, color)
+	part.CanCollide = solid
+	part.CanQuery = solid
+	part.CanTouch = false
+	return part
+end
+
+local TRUNK = Color3.fromRGB(115, 80, 55)
+local POLE = Color3.fromRGB(60, 60, 70)
+local STONE = Color3.fromRGB(215, 210, 200)
+
+local props: { [string]: (parent: Instance, base: CFrame, s: number, color: Color3) -> () } = {
+	tree = function(parent, base, s, color)
+		deco(parent, "Trunk", Vector3.new(1.2, 6, 1.2) * s, base * CFrame.new(0, 3 * s, 0), TRUNK, true)
+		local leaves = deco(parent, "Leaves", Vector3.new(6, 6, 6) * s, base * CFrame.new(0, 8 * s, 0), color, false)
+		leaves.Shape = Enum.PartType.Ball
+	end,
+	palm = function(parent, base, s, color)
+		deco(parent, "Trunk", Vector3.new(1, 10, 1) * s, base * CFrame.new(0, 5 * s, 0), TRUNK, true)
+		deco(parent, "Fronds", Vector3.new(8, 0.6, 2) * s, base * CFrame.new(0, 10.3 * s, 0), color, false)
+		deco(parent, "Fronds", Vector3.new(2, 0.6, 8) * s, base * CFrame.new(0, 10.5 * s, 0), color, false)
+	end,
+	lamp = function(parent, base, s, color)
+		deco(parent, "Pole", Vector3.new(0.4, 9, 0.4) * s, base * CFrame.new(0, 4.5 * s, 0), POLE, true)
+		local bulb = deco(parent, "Bulb", Vector3.new(1.4, 1, 1.4) * s, base * CFrame.new(0, 9.5 * s, 0), color, false)
+		bulb.Material = Enum.Material.Neon
+	end,
+	tower = function(parent, base, s, color)
+		deco(parent, "Tower", Vector3.new(16, 50, 16) * s, base * CFrame.new(0, 25 * s, 0), color, true)
+		deco(parent, "TowerCap", Vector3.new(10, 6, 10) * s, base * CFrame.new(0, 53 * s, 0), color, false)
+	end,
+	neon = function(parent, base, s, color)
+		deco(parent, "Post", Vector3.new(0.5, 6, 0.5) * s, base * CFrame.new(0, 3 * s, 0), POLE, true)
+		local glow = deco(parent, "Glow", Vector3.new(6, 3, 0.4) * s, base * CFrame.new(0, 7.5 * s, 0), color, false)
+		glow.Material = Enum.Material.Neon
+	end,
+	fountain = function(parent, base, s, color)
+		deco(parent, "Basin", Vector3.new(9, 1.4, 9) * s, base * CFrame.new(0, 0.7 * s, 0), STONE, true)
+		deco(parent, "Water", Vector3.new(8, 0.2, 8) * s, base * CFrame.new(0, 1.45 * s, 0), color, false)
+		deco(parent, "Spout", Vector3.new(1.2, 4, 1.2) * s, base * CFrame.new(0, 3 * s, 0), STONE, false)
+	end,
+	fence = function(parent, base, s, color)
+		deco(parent, "Rail", Vector3.new(8, 0.4, 0.3) * s, base * CFrame.new(0, 2.2 * s, 0), color, true)
+		deco(parent, "Post", Vector3.new(0.5, 2.8, 0.5) * s, base * CFrame.new(-3.8 * s, 1.4 * s, 0), color, true)
+		deco(parent, "Post", Vector3.new(0.5, 2.8, 0.5) * s, base * CFrame.new(3.8 * s, 1.4 * s, 0), color, true)
+	end,
+}
+
+-- The ground, the road and the scenery of one city.
+local function buildScenery(folder: Folder, city: Cities.City)
+	local length = city.streetTo - city.streetFrom
+	local middle = city.origin + Vector3.new((city.streetFrom + city.streetTo) / 2, 0, 0)
+	-- Top of the ground is at y = 0.04, just above the template baseplate.
+	local ground = block(
+		folder,
+		"Ground",
+		Vector3.new(length + GROUND_MARGIN * 2, 2, GROUND_DEPTH),
+		CFrame.new(middle + Vector3.new(0, -0.96, 0)),
+		city.ground
+	)
+	ground.Material = Enum.Material.Grass
+	block(folder, "Street", Vector3.new(length, 0.1, 24), CFrame.new(middle + Vector3.new(0, 0.05, 0)), city.street)
+	for _, prop in city.props do
+		local build = props[prop.kind]
+		if build then
+			build(folder, CFrame.new(city.origin + Vector3.new(prop.x, 0, prop.z)), prop.scale, prop.color)
+		end
+	end
+end
+
+local function buildLot(parent: Instance, data: Clients.Lot, cityOrigin: Vector3): Lot
 	local folder = Instance.new("Folder")
 	folder.Name = data.id
 	folder.Parent = parent
 
 	local origin = if data.side == "north"
-		then CFrame.new(data.x, 0, 16)
-		else CFrame.new(data.x, 0, -16) * CFrame.Angles(0, math.pi, 0)
+		then CFrame.new(cityOrigin + Vector3.new(data.x, 0, 16))
+		else CFrame.new(cityOrigin + Vector3.new(data.x, 0, -16)) * CFrame.Angles(0, math.pi, 0)
 
 	local width, height, depth = data.houseSize.X, data.houseSize.Y, data.houseSize.Z
 	local half = width / 2
@@ -282,19 +369,39 @@ function WorldBuilder.setDoorOpen(record: Lot, open: boolean)
 	door.CanQuery = not open
 end
 
+-- Builds all the cities. It pauses for a frame between cities so the server never
+-- freezes for long, so only call it from a script that may wait.
 function WorldBuilder.build(): World
 	local folder = Instance.new("Folder")
 	folder.Name = "World"
-
-	block(folder, "Street", Vector3.new(400, 0.1, 24), CFrame.new(30, 0.05, 0), Color3.fromRGB(65, 65, 70))
+	folder.Parent = Workspace
 
 	local lots: { [string]: Lot } = {}
-	for _, data in Clients.lots do
-		lots[data.id] = buildLot(folder, data)
+	local cities: { [string]: CityRecord } = {}
+	for index, city in Cities.list do
+		if index > 1 then
+			task.wait()
+		end
+		local cityFolder = Instance.new("Folder")
+		cityFolder.Name = city.id
+		buildScenery(cityFolder, city)
+		cityFolder.Parent = folder
+		for _, data in Clients.lots do
+			if data.city == city.id then
+				lots[data.id] = buildLot(folder, data, city.origin)
+			end
+		end
+		local vanSpot = city.origin + city.vanSpot
+		cities[city.id] = {
+			data = city,
+			folder = cityFolder,
+			vanSpot = vanSpot,
+			-- A few studs from the van, towards the street.
+			arrival = vanSpot + Vector3.new(0, 0, if city.vanSpot.Z >= 0 then -7 else 7),
+		}
 	end
 
-	folder.Parent = Workspace
-	return { folder = folder, lots = lots }
+	return { folder = folder, lots = lots, cities = cities }
 end
 
 return WorldBuilder

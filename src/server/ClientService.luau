@@ -11,16 +11,20 @@ local CarBuilder = require(script.Parent.CarBuilder)
 local Company = require(script.Parent.Company)
 local DialogService = require(script.Parent.DialogService)
 local Economy = require(script.Parent.Economy)
+local Growth = require(script.Parent.Growth)
 local JobService = require(script.Parent.JobService)
 local Npc = require(script.Parent.Npc)
 local PlayerUtil = require(script.Parent.PlayerUtil)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
+local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Pricing = require(ReplicatedStorage.Shared.Pricing)
+local Progress = require(ReplicatedStorage.Shared.Progress)
 local Suspicion = require(ReplicatedStorage.Shared.Suspicion)
 
+local JobState = ReplicatedStorage:WaitForChild("JobState")
 local JobEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("JobEvent") :: RemoteEvent
 local GameState = ReplicatedStorage:WaitForChild("GameState")
 
@@ -37,13 +41,14 @@ local CHASE_SPEED = 14
 export type Availability = "open" | "early" | "busy"
 
 export type Hooks = {
-	availability: (clientId: string) -> Availability,
+	availability: (clientId: string, player: Player) -> Availability,
 	-- Return true if the story handled this knock itself.
 	intercept: (clientId: string, player: Player) -> boolean,
 	onAccepted: (clientId: string, player: Player) -> (),
-	onFinished: (clientId: string, player: Player) -> (),
+	-- players are the ones who were paid, starter is who agreed the job.
+	onFinished: (clientId: string, players: { Player }, starter: Player) -> (),
 	-- blamed is false when the owner only got fed up with an unattended car.
-	onCaught: (clientId: string, blamed: boolean) -> (),
+	onCaught: (clientId: string, blamed: boolean, culprit: Player?) -> (),
 	onStole: (clientId: string, player: Player) -> (),
 }
 
@@ -67,6 +72,9 @@ type Client = {
 -- The one running job.
 type Job = {
 	client: Client,
+	starter: Player,
+	kit: string,
+	thieves: { [Player]: boolean }, -- who stashed something during this job
 	price: number,
 	ended: boolean,
 	carrier: Player?, -- who is holding the item
@@ -89,7 +97,10 @@ local ClientService = {}
 local clients: { [string]: Client } = {}
 local job: Job? = nil
 local hooks: Hooks? = nil
-local loot: { [Player]: number } = {} -- money value of each player's stash
+local finishedListeners: { (clientId: string, players: { Player }, stars: number, stole: { [Player]: boolean }) -> () } =
+	{}
+local stoleListeners: { (clientId: string, player: Player) -> () } = {}
+local soldListeners: { (player: Player, value: number) -> () } = {}
 
 -- The next line of one kind, taken in turn.
 local function line(client: Client, kind: string): string
@@ -245,18 +256,22 @@ local function finishJob(current: Job, player: Player)
 	local pay, tip = Pricing.payout(quality, current.price, stars)
 	local share = Pricing.split(pay + tip, #payees)
 
+	local proKit = current.kit == "pro"
+	local stole = table.clone(current.thieves)
+
 	clearJob(current)
 	client.cooldownUntil = os.clock() + Config.JOB_COOLDOWN
 	JobService.makeClean(client.data.id)
 	dirtyLater(client, Config.JOB_COOLDOWN)
 
 	Company.changeReputation(Pricing.reputationChange(stars))
-	if share > 0 then
-		for _, payee in payees do
-			if Economy.addCash(payee, share) then
-				JobEvent:FireClient(payee, "JobDone", share)
-			end
+	for _, payee in payees do
+		-- Each worker's own bonuses apply to their share. jobPaid uses up the wax, so it comes after.
+		local amount = math.floor(share * Growth.payMultiplier(payee, proKit))
+		if amount > 0 and Economy.addCash(payee, amount) then
+			JobEvent:FireClient(payee, "JobDone", amount)
 		end
+		Growth.jobPaid(payee, { city = client.data.city, stars = stars })
 	end
 
 	local reviews = Clients.reviews[stars]
@@ -277,7 +292,10 @@ local function finishJob(current: Job, player: Player)
 	goHome(client)
 	local h = hooks
 	if h then
-		h.onFinished(client.data.id, player)
+		h.onFinished(client.data.id, payees, current.starter)
+	end
+	for _, listener in finishedListeners do
+		task.spawn(listener, client.data.id, payees, stars, stole)
 	end
 end
 
@@ -317,10 +335,18 @@ local function refusalFor(client: Client, player: Player): string?
 	if not h then
 		return "..."
 	end
-	local availability = h.availability(client.data.id)
+	local availability = h.availability(client.data.id, player)
 	local now = os.clock()
+	local needs = client.data.needs
 	if availability == "early" then
 		return line(client, "early")
+	elseif needs and Growth.levelOf(player, needs.track) < needs.level then
+		return string.format(
+			"%s (%s level %d needed)",
+			line(client, "locked"),
+			if needs.track == "craft" then "Craft" else "Street",
+			needs.level
+		)
 	elseif now < client.bannedUntil then
 		return line(client, "banned")
 	elseif availability == "busy" or job then
@@ -345,7 +371,7 @@ local function accept(client: Client, player: Player, price: number)
 		tell(client, player, refusal)
 		return
 	end
-	local kit = if Company.hasWasher() then "washer" else "basic"
+	local kit = Company.kit()
 	if not JobService.start(client.data.id, client.data.name, kit) then
 		DialogService.notify(player, "The job could not start. Try again.", "bad")
 		return
@@ -353,6 +379,9 @@ local function accept(client: Client, player: Player, price: number)
 	client.epoch += 1
 	job = {
 		client = client,
+		starter = player,
+		kit = kit,
+		thieves = {},
 		price = price,
 		ended = false,
 		carrier = nil,
@@ -533,13 +562,17 @@ local function updateCarried(current: Job, dt: number)
 	dropCarried(current)
 	current.stolen = true
 	client.restockAt = os.clock() + Config.ITEM_RESTOCK
-	loot[carrier] = (loot[carrier] or 0) + item.value
-	local count = carrier:GetAttribute("Loot")
-	carrier:SetAttribute("Loot", (if type(count) == "number" then count else 0) + 1)
+	current.thieves[carrier] = true
+	local city = Cities.byId[client.data.city]
+	Growth.addLoot(carrier, client.data.id)
+	Growth.addXp(carrier, "street", Progress.stealXp(city.tier))
 	DialogService.notify(carrier, string.format("You stashed the %s.", item.name), "info")
 	local h = hooks
 	if h then
 		h.onStole(client.data.id, carrier)
+	end
+	for _, listener in stoleListeners do
+		task.spawn(listener, client.data.id, carrier)
 	end
 end
 
@@ -571,7 +604,7 @@ local function caught(current: Job)
 
 	local h = hooks
 	if h then
-		h.onCaught(client.data.id, blamed)
+		h.onCaught(client.data.id, blamed, current.culprit)
 	end
 
 	if not culprit then
@@ -695,6 +728,8 @@ local function updateSuspicion(current: Job, now: number, dt: number)
 	local centre = JobService.carCentre(client.data.id)
 	local seenInside, seenCarrying, someoneNear = false, false, false
 	local heat = 0
+	-- How quickly the worst-behaved (least street-wise) person on view is noticed.
+	local factor: number? = nil
 
 	for _, player in Players:GetPlayers() do
 		local root = PlayerUtil.aliveRoot(player)
@@ -717,6 +752,10 @@ local function updateSuspicion(current: Job, now: number, dt: number)
 			current.culprit = player
 		end
 		seenInside = seenInside or inside
+		if carrying or inside then
+			local own = Progress.suspicionFactor(Growth.levelOf(player, "street"))
+			factor = math.max(factor or 0, own)
+		end
 	end
 
 	if someoneNear then
@@ -727,11 +766,15 @@ local function updateSuspicion(current: Job, now: number, dt: number)
 	local since = current.awaySince
 	local away = since ~= nil and now - since >= Config.AWAY_GRACE
 
-	current.meter = Suspicion.step(
+	local nextMeter = Suspicion.step(
 		current.meter,
 		{ seenInside = seenInside, seenCarrying = seenCarrying, away = away, heat = heat },
 		dt
 	)
+	if nextMeter > current.meter then
+		nextMeter = current.meter + (nextMeter - current.meter) * (factor or 1)
+	end
+	current.meter = nextMeter
 	if current.meter <= 0 then
 		current.culprit = nil
 	end
@@ -774,16 +817,31 @@ function ClientService.epoch(clientId: string): number
 	return if client then client.epoch else 0
 end
 
-function ClientService.stashValue(player: Player): number
-	return loot[player] or 0
+-- Other systems can follow what happens in jobs.
+function ClientService.onJobFinished(
+	listener: (clientId: string, players: { Player }, stars: number, stole: { [Player]: boolean }) -> ()
+)
+	table.insert(finishedListeners, listener)
 end
 
--- Empties a player's stash and returns what it was worth.
-function ClientService.takeLoot(player: Player): number
-	local value = loot[player] or 0
-	loot[player] = nil
-	player:SetAttribute("Loot", 0)
-	return value
+function ClientService.onStolen(listener: (clientId: string, player: Player) -> ())
+	table.insert(stoleListeners, listener)
+end
+
+function ClientService.onSold(listener: (player: Player, value: number) -> ())
+	table.insert(soldListeners, listener)
+end
+
+-- Sells the player's whole stash (to Lucky or a shady giver). Returns what it paid.
+function ClientService.sellLoot(player: Player): number
+	local paid = Growth.sellLoot(player)
+	if paid > 0 then
+		DialogService.notify(player, string.format("Sold your loot for $%d.", paid), "good")
+		for _, listener in soldListeners do
+			task.spawn(listener, player, paid)
+		end
+	end
+	return paid
 end
 
 local function setupClient(data: Clients.Lot, record: WorldBuilder.Lot, cars: Folder)
@@ -853,25 +911,43 @@ function ClientService.start(world: WorldBuilder.World, newHooks: Hooks)
 	local cars = Instance.new("Folder")
 	cars.Name = "Jobs"
 	cars.Parent = Workspace
+	-- Cars are the bulk of the parts, so pause for a frame between cities.
+	local lastCity: string? = nil
 	for _, data in Clients.lots do
 		if data.kind == "client" then
+			if lastCity and data.city ~= lastCity then
+				task.wait()
+			end
+			lastCity = data.city
 			setupClient(data, world.lots[data.id], cars)
 		end
 	end
 
-	local function setupPlayer(player: Player)
-		player:SetAttribute("Loot", 0)
-	end
-	Players.PlayerAdded:Connect(setupPlayer)
-	for _, player in Players:GetPlayers() do
-		setupPlayer(player)
-	end
+	Company.setKitApplier(function(kit)
+		if JobState:GetAttribute("Kit") ~= kit then
+			JobService.setKit(kit) -- refused while a job is running
+		end
+	end)
+
+	-- Giving a stolen thing back makes that client forgive the company.
+	Growth.onReturned(function(_player, lotId)
+		local client = clients[lotId]
+		if not client then
+			return
+		end
+		client.refusedUntil = 0
+		if client.bannedUntil > os.clock() then
+			client.bannedUntil = 0
+			JobService.makeDirty(lotId)
+		end
+	end)
+
 	Players.PlayerRemoving:Connect(function(player)
-		loot[player] = nil
 		local current = job
 		if not current then
 			return
 		end
+		current.thieves[player] = nil
 		if current.carrier == player then
 			dropCarried(current)
 			restoreItem(current.client)

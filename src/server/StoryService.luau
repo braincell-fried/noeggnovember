@@ -9,14 +9,17 @@ local ClientService = require(script.Parent.ClientService)
 local Company = require(script.Parent.Company)
 local DialogService = require(script.Parent.DialogService)
 local Economy = require(script.Parent.Economy)
+local Growth = require(script.Parent.Growth)
 local JobService = require(script.Parent.JobService)
 local Npc = require(script.Parent.Npc)
+local PlayerData = require(script.Parent.PlayerData)
 local PlayerUtil = require(script.Parent.PlayerUtil)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Pricing = require(ReplicatedStorage.Shared.Pricing)
+local SaveTypes = require(ReplicatedStorage.Shared.SaveTypes)
 local Story = require(ReplicatedStorage.Shared.Story)
 
 local GameState = ReplicatedStorage:WaitForChild("GameState")
@@ -33,6 +36,20 @@ local photoCount = 0
 
 local NEIGHBOURS = { "dave", "tanya" }
 
+-- An extra button in Lucky's shop, or nil if there is nothing to show this player.
+export type ShopExtra = (player: Player) -> (string?, (() -> ())?)
+
+local shopExtra: ShopExtra? = nil
+
+function StoryService.setShopExtra(extra: ShopExtra)
+	shopExtra = extra
+end
+
+-- True once the intro is over on this server.
+function StoryService.isFree(): boolean
+	return state.phase == "free"
+end
+
 local function doorOf(id: string): Vector3
 	return world.lots[id].doorstep.Position
 end
@@ -48,6 +65,10 @@ end
 -- What the objective line says, and where the marker points.
 local function objective(): (string, Vector3?)
 	local phase = state.phase
+	-- In free play everyone has their own goals, which their own screen shows.
+	if phase == "free" then
+		return "", nil
+	end
 	local casing = phase == "mission_job" and state.path == "bad" and not state.cased
 
 	local jobClient = JobService.activeClient()
@@ -80,10 +101,32 @@ local function objective(): (string, Vector3?)
 			return "Do a \"detail job\" at Victor's and take photos inside", doorOf("victor")
 		end
 		return "Finish a detail at Victor's", doorOf("victor")
-	elseif phase == "mission_return" then
-		return "Report back to Lucky", doorOf("lucky")
 	end
-	return string.format("Save $%d for a van", Config.VAN_PRICE), nil
+	return "Report back to Lucky", doorOf("lucky")
+end
+
+-- Veterans and beginners ---------------------------------------------------
+
+-- Someone whose save says they have finished the intro before.
+local function isVeteran(player: Player): boolean
+	local data = PlayerData.get(player)
+	return data ~= nil and data.introDone
+end
+
+local function beginnerPresent(): boolean
+	for _, player in Players:GetPlayers() do
+		local data = PlayerData.get(player)
+		if data and not data.introDone then
+			return true
+		end
+	end
+	return false
+end
+
+-- May what this player does move the story on? The story belongs to the beginners;
+-- veterans only move it when there is no beginner to do so.
+local function drives(player: Player): boolean
+	return not isVeteran(player) or not beginnerPresent()
 end
 
 -- Publishes the story and turns the photo spots on or off.
@@ -143,6 +186,19 @@ local function visit(id: string, offset: number)
 	end)
 end
 
+-- Remembers in a player's save that they have finished the intro.
+local function markIntroDone()
+	for _, player in Players:GetPlayers() do
+		local data = PlayerData.get(player)
+		if data and not data.introDone then
+			data.introDone = true
+			data.path = if state.path == "bad" then "bad" else "good"
+			PlayerData.changed(player)
+			PlayerData.save(player)
+		end
+	end
+end
+
 local function apply(event: Story.Event)
 	local before = state.phase
 	if not Story.apply(state, event) then
@@ -150,7 +206,9 @@ local function apply(event: Story.Event)
 	end
 	if state.phase ~= before then
 		print(string.format("[Story] %s (%s)", state.phase, state.path))
-		if state.phase == "leads" then
+		if state.phase == "free" then
+			markIntroDone()
+		elseif state.phase == "leads" then
 			task.delay(8, function()
 				for index, id in NEIGHBOURS do
 					visit(id, index * 4 - 6)
@@ -161,10 +219,52 @@ local function apply(event: Story.Event)
 	refresh()
 end
 
+local function unlockWasher()
+	Company.unlockPricing()
+	Company.grantWasher()
+	Company.refreshKit()
+end
+
+-- A veteran brings their washer and pricing with them. With no beginner about and nothing
+-- started yet, the server also skips the intro; otherwise the story carries on as it was.
+local function welcomeVeterans()
+	if state.phase == "free" or JobService.isActive() then
+		return
+	end
+	local veteran: SaveTypes.SaveData? = nil
+	for _, player in Players:GetPlayers() do
+		if isVeteran(player) then
+			veteran = PlayerData.get(player)
+			break
+		end
+	end
+	if not veteran then
+		return
+	end
+	if state.phase == "knock" and not beginnerPresent() then
+		state.phase = "free"
+		state.path = if veteran.path == "bad" then "bad" else "good"
+		state.leadJobs = state.leadsNeeded
+		state.cased = true
+		state.missionJobDone = true
+		unlockWasher()
+		print(string.format("[Story] intro skipped (%s)", state.path))
+		refresh()
+	elseif not Company.hasWasher() or not Company.pricingUnlocked() then
+		unlockWasher()
+		DialogService.notifyAll("A seasoned detailer joined: pressure washer and pricing unlocked!", "good")
+		refresh()
+	end
+end
+
 -- Hooks for ClientService ----------------------------------------------------
 
-local function availability(clientId: string): ClientService.Availability
+local function availability(clientId: string, player: Player): ClientService.Availability
 	local phase = state.phase
+	-- The other cities are not part of the intro.
+	if Clients.byId[clientId].city ~= "rustwood" or isVeteran(player) then
+		return "open"
+	end
 	if clientId == "victor" then
 		if phase == "mission_job" or phase == "mission_return" or phase == "free" then
 			return "open"
@@ -181,7 +281,8 @@ end
 local function lesson(player: Player, part: number)
 	local data = Clients.byId.victor
 	local last = part >= #data.lines.lesson
-	say(player, data.name, data.lines.lesson[part], if last then "Take the washer" else "Next", function()
+	local button = if not last then "Next" elseif Company.hasWasher() then "Thanks" else "Take the washer"
+	say(player, data.name, data.lines.lesson[part], button, function()
 		if not PlayerUtil.isNear(player, doorOf("victor"), Config.HANDOVER_DISTANCE) then
 			return
 		end
@@ -196,50 +297,59 @@ local function lesson(player: Player, part: number)
 			DialogService.notify(player, "Finish your current job first.", "bad")
 			return
 		end
-		Company.unlockPricing()
-		Company.grantWasher()
-		JobService.setKit("washer")
-		DialogService.notifyAll("Pressure washer unlocked! You now name your own price.", "good")
+		if not Company.hasWasher() then
+			unlockWasher()
+			DialogService.notifyAll("Pressure washer unlocked! You now name your own price.", "good")
+		end
 		apply("mission_accepted")
 	end)
 end
 
 local function intercept(clientId: string, player: Player): boolean
-	if clientId == "victor" and state.phase == "mission_talk" and state.path == "good" then
+	if clientId == "victor" and state.phase == "mission_talk" and state.path == "good" and drives(player) then
 		lesson(player, 1)
 		return true
 	end
 	return false
 end
 
-local function onAccepted(clientId: string, _player: Player)
-	if clientId == "rosa" then
+local function onAccepted(clientId: string, player: Player)
+	if clientId == "rosa" and drives(player) then
 		apply("first_accepted")
 	end
 	refresh()
 end
 
-local function onFinished(clientId: string, _player: Player)
-	if clientId == "rosa" and state.phase == "first_job" then
-		apply("first_finished")
-	elseif table.find(NEIGHBOURS, clientId) then
-		apply("lead_finished")
-	elseif clientId == "victor" then
-		apply("mission_job_finished")
+local function onFinished(clientId: string, players: { Player }, starter: Player)
+	-- It counts if someone who drives the story agreed the job or helped with it.
+	local counts = starter.Parent == Players and drives(starter)
+	for _, player in players do
+		counts = counts or drives(player)
+	end
+	if counts then
+		if clientId == "rosa" and state.phase == "first_job" then
+			apply("first_finished")
+		elseif table.find(NEIGHBOURS, clientId) then
+			apply("lead_finished")
+		elseif clientId == "victor" then
+			apply("mission_job_finished")
+		end
 	end
 	refresh()
 end
 
-local function onCaught(clientId: string, blamed: boolean)
+local function onCaught(clientId: string, blamed: boolean, culprit: Player?)
 	-- Leaving the car alone loses the job, but it does not make you a thief.
-	if clientId == "rosa" and blamed then
+	if clientId == "rosa" and blamed and culprit and drives(culprit) then
 		apply("first_caught")
 	end
 	refresh()
 end
 
-local function onStole(_clientId: string, _player: Player)
-	apply("stole")
+local function onStole(_clientId: string, player: Player)
+	if drives(player) then
+		apply("stole")
+	end
 end
 
 -- Lucky's shop -------------------------------------------------------------
@@ -248,8 +358,24 @@ local function atLucky(player: Player): boolean
 	return PlayerUtil.isNear(player, doorOf("lucky"), Config.HANDOVER_DISTANCE)
 end
 
+-- Lucky hands over the mission once the washer question is settled.
+local function startHeist(player: Player)
+	local lucky = Clients.byId.lucky
+	apply("mission_accepted")
+	say(player, lucky.name, lucky.lines.pricing[1], "Next", function()
+		say(player, lucky.name, lucky.lines.mission[1])
+	end)
+end
+
 local function offerWasher(player: Player)
 	local lucky = Clients.byId.lucky
+	-- A veteran already brought one: nothing to sell.
+	if Company.hasWasher() then
+		if state.phase == "mission_talk" and state.path == "bad" then
+			startHeist(player)
+		end
+		return
+	end
 	DialogService.ask(player, {
 		speaker = lucky.name,
 		text = lucky.lines.washer[1],
@@ -269,20 +395,15 @@ local function offerWasher(player: Player)
 			say(player, lucky.name, "Come back with the money. A few more car jobs should do it.")
 			return
 		end
-		Company.unlockPricing()
-		Company.grantWasher()
-		JobService.setKit("washer")
+		unlockWasher()
 		DialogService.notifyAll("Pressure washer unlocked! You now name your own price.", "good")
-		apply("mission_accepted")
-		say(player, lucky.name, lucky.lines.pricing[1], "Next", function()
-			say(player, lucky.name, lucky.lines.mission[1])
-		end)
+		startHeist(player)
 	end)
 end
 
 local function reportBack(player: Player)
 	-- apply only succeeds once, so the pay-off can't be collected twice.
-	if state.phase ~= "mission_return" then
+	if state.phase ~= "mission_return" or not drives(player) then
 		return
 	end
 	apply("mission_reported")
@@ -307,16 +428,13 @@ local function shop(player: Player)
 		table.insert(actions, action)
 	end
 
-	local value = ClientService.stashValue(player)
+	local value = Growth.lootValue(player)
 	if value > 0 then
 		add(string.format("Sell loot ($%d)", value), function()
-			local paid = ClientService.takeLoot(player)
-			if paid > 0 and Economy.addCash(player, paid) then
-				DialogService.notify(player, string.format("Lucky paid you $%d.", paid), "good")
-			end
+			ClientService.sellLoot(player)
 		end)
 	end
-	if state.phase == "mission_talk" and state.path == "bad" then
+	if state.phase == "mission_talk" and state.path == "bad" and drives(player) then
 		add("Hear him out", function()
 			local pitch = lucky.lines[if state.stole then "recognise" else "recogniseAlt"][1]
 			say(player, lucky.name, pitch, "Go on", function()
@@ -325,12 +443,21 @@ local function shop(player: Player)
 				end
 			end)
 		end)
-	elseif state.phase == "mission_return" then
+	elseif state.phase == "mission_return" and drives(player) then
 		add("Report back", function()
 			reportBack(player)
 		end)
 	end
-	add("Leave", function() end)
+	if shopExtra then
+		local label, action = shopExtra(player)
+		if label and action then
+			add(label, action)
+		end
+	end
+	-- A dialog holds three buttons; walking away closes it too.
+	if #options < 3 then
+		add("Leave", function() end)
+	end
 
 	DialogService.ask(player, { speaker = lucky.name, text = lucky.lines.idle[1], options = options }, function(choice)
 		local action = actions[choice]
@@ -373,7 +500,7 @@ local function setupDoors()
 			if photographed[index] or JobService.activeClient() ~= "victor" then
 				return
 			end
-			if state.phase ~= "mission_job" or state.path ~= "bad" or state.cased then
+			if state.phase ~= "mission_job" or state.path ~= "bad" or state.cased or not drives(player) then
 				return
 			end
 			-- The button also reaches through the walls, so being close is not enough.
@@ -404,6 +531,14 @@ function StoryService.start(newWorld: WorldBuilder.World)
 		onCaught = onCaught,
 		onStole = onStole,
 	})
+	PlayerData.onLoaded(welcomeVeterans)
+	-- Also once a job ends, or the last beginner leaves.
+	JobState:GetAttributeChangedSignal("Active"):Connect(function()
+		task.defer(welcomeVeterans)
+	end)
+	Players.PlayerRemoving:Connect(function()
+		task.defer(welcomeVeterans)
+	end)
 	-- The objective follows the job's progress.
 	for _, name in { "Active", "Stage" } do
 		JobState:GetAttributeChangedSignal(name):Connect(refresh)

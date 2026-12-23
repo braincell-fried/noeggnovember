@@ -2,7 +2,7 @@
 -- The job screen: a progress bar for the current step, a checklist of all steps,
 -- a hint about which tool to equip, step/job sounds, and the "+$50" popup.
 -- Display only: the server owns the real numbers.
--- The steps come from the kit in use (basic or washer); positions come from HudLayout.
+-- The steps come from the kit in use (basic, washer or pro); positions come from HudLayout.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -373,6 +373,10 @@ for _, name in { "Active", "Kit", "Stage", "StageCount", "StagePercent", "Client
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshHint)
 player:GetAttributeChangedSignal("InDialog"):Connect(applyLayout)
+-- The phone menu covers the screen, so the job display steps aside.
+player:GetAttributeChangedSignal("InMenu"):Connect(function()
+	gui.Enabled = player:GetAttribute("InMenu") ~= true
+end)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 refreshAll()

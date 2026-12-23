@@ -20,6 +20,8 @@ export type Layout = {
 	toastHeight: number,
 	toastMax: number,
 	dialog: Rect,
+	phone: Rect, -- the round button that opens the phone menu
+	menu: Rect, -- the phone menu itself
 }
 
 local HudLayout = {}
@@ -36,7 +38,7 @@ local function centred(width: number, w: number, y: number, h: number): Rect
 end
 
 -- `rows` is the number of checklist rows (0 when there is no job).
-function HudLayout.compute(width: number, height: number, rows: number, inDialog: boolean): Layout
+function HudLayout.compute(width: number, height: number, rows: number, inDialog: boolean, inMenu: boolean?): Layout
 	local compact = height < 600
 
 	-- Top centre, stacked: job bar, hint, objective, money popup.
@@ -92,6 +94,29 @@ function HudLayout.compute(width: number, height: number, rows: number, inDialog
 		end
 	end
 
+	-- Under the left column, where neither the thumbstick's resting place nor the dialog is.
+	local phoneSize = if compact then 48 else 56
+	local phone = { x = 6, y = chips.y + chips.h + 4, w = phoneSize, h = phoneSize }
+
+	-- Phones give the menu almost the whole screen.
+	local menu: Rect
+	if compact or width < 800 then
+		menu = { x = 6, y = 6, w = width - 12, h = height - 12 }
+	else
+		local menuW = math.min(760, width - 80)
+		local menuH = math.min(480, height - 120)
+		menu = centred(width, menuW, math.floor((height - menuH) / 2), menuH)
+	end
+
+	if inMenu then
+		-- One message at a time, over the menu's status line, so it never hides a button.
+		toastMax = 1
+		toastHeight = 30
+		toastW = math.min(toastW, menu.w - 12)
+		toastX = math.floor((width - toastW) / 2)
+		toastY = menu.y + 52
+	end
+
 	local toasts =
 		{ x = toastX, y = toastY, w = toastW, h = toastMax * toastHeight + (toastMax - 1) * HudLayout.TOAST_GAP }
 
@@ -110,6 +135,8 @@ function HudLayout.compute(width: number, height: number, rows: number, inDialog
 		toastHeight = toastHeight,
 		toastMax = toastMax,
 		dialog = centred(width, dialogW, dialogY, dialogH),
+		phone = phone,
+		menu = menu,
 	}
 end
 

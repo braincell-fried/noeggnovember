@@ -51,6 +51,7 @@ export type ConfigType = {
 		BRUSH_LOOP: string,
 		WASHER_LOOP: string,
 		FOAM_LOOP: string,
+		POLISHER_LOOP: string,
 		STEP_DONE: string,
 		JOB_DONE: string,
 	},
@@ -63,7 +64,6 @@ export type ConfigType = {
 	LEADS_NEEDED: number, -- neighbour jobs needed before the next story step
 	WASHER_PRICE: number,
 	HEIST_PAY: number,
-	VAN_PRICE: number,
 	START_REPUTATION: number,
 	CAUGHT_BAN: number, -- seconds a client will not deal with you after catching you
 	MISSION_BAN: number, -- same, for the mission client
@@ -81,6 +81,7 @@ local LIGHT_DIRT = Color3.fromRGB(165, 140, 105)
 local FOAM = Color3.fromRGB(255, 255, 255)
 local SUDS = Color3.fromRGB(225, 238, 255)
 local GRIME = Color3.fromRGB(80, 60, 40)
+local WAX = Color3.fromRGB(250, 240, 190)
 
 local TIRES: StageConfig = {
 	id = "tires",
@@ -112,6 +113,7 @@ local Config: ConfigType = {
 			hold = true,
 		},
 		FoamCannon = { displayName = "Foam cannon", range = 14, radius = 3, amount = 0.34, cooldown = 0, hold = true },
+		Polisher = { displayName = "Wax polisher", range = 8, radius = 2, amount = 0.22, cooldown = 0, hold = true },
 	},
 
 	KITS = {
@@ -169,6 +171,48 @@ local Config: ConfigType = {
 			},
 			toolOrder = { "PressureWasher", "FoamCannon", "Sponge", "TireBrush" },
 		},
+		-- The washer kit plus a last wax step. Needs a player who owns the polisher.
+		pro = {
+			stages = {
+				{
+					id = "prerinse",
+					label = "Pressure rinse",
+					tool = "PressureWasher",
+					layer = "Body",
+					look = { from = DIRT, to = LIGHT_DIRT, fade = false },
+				},
+				{
+					id = "foam",
+					label = "Snow foam",
+					tool = "FoamCannon",
+					layer = "Body",
+					look = { from = LIGHT_DIRT, to = FOAM, fade = false },
+				},
+				{
+					id = "scrub",
+					label = "Hand wash",
+					tool = "Sponge",
+					layer = "Body",
+					look = { from = FOAM, to = SUDS, fade = false },
+				},
+				{
+					id = "rinse",
+					label = "Final rinse",
+					tool = "PressureWasher",
+					layer = "Body",
+					look = { from = SUDS, to = SUDS, fade = true },
+				},
+				TIRES,
+				{
+					id = "wax",
+					label = "Wax & buff",
+					tool = "Polisher",
+					layer = "Body",
+					look = { from = WAX, to = WAX, fade = true },
+				},
+			},
+			toolOrder = { "PressureWasher", "FoamCannon", "Sponge", "TireBrush", "Polisher" },
+		},
 	},
 
 	SOUNDS = {
@@ -178,6 +222,8 @@ local Config: ConfigType = {
 		-- Placeholders (the splash sound): swap for real washer and foam sounds later.
 		WASHER_LOOP = "rbxassetid://9120646426",
 		FOAM_LOOP = "rbxassetid://9120646426",
+		-- Placeholder (the brush sound): swap for a real polisher sound later.
+		POLISHER_LOOP = "rbxassetid://9113597077",
 		STEP_DONE = "rbxassetid://120005759558278",
 		JOB_DONE = "rbxassetid://90531793028786",
 	},
@@ -192,7 +238,6 @@ local Config: ConfigType = {
 	LEADS_NEEDED = 1,
 	WASHER_PRICE = 100,
 	HEIST_PAY = 300,
-	VAN_PRICE = 1500,
 	START_REPUTATION = 50,
 	CAUGHT_BAN = 120,
 	MISSION_BAN = 20,

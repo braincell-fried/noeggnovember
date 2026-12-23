@@ -7,6 +7,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Growth = require(script.Parent.Growth)
+local PlayerData = require(script.Parent.PlayerData)
 local ToolFactory = require(script.Parent.ToolFactory)
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -93,6 +95,36 @@ type Active = {
 local cars: { [string]: Car } = {}
 local active: Active? = nil
 
+-- Gives one tool the player's skin, or its normal colours if they wear none.
+local function styleTool(player: Player, tool: Instance, toolName: string)
+	local template = toolTemplates[toolName]
+	if not template then
+		return
+	end
+	local skin = Growth.toolSkin(player)
+	for _, part in tool:GetChildren() do
+		if part:IsA("BasePart") and part:GetAttribute("SkinPart") then
+			local plain = template:FindFirstChild(part.Name) :: BasePart?
+			if plain then
+				part.Color = if skin then skin.color else plain.Color
+				part.Material = if skin and skin.material then skin.material else plain.Material
+			end
+		end
+	end
+end
+
+-- Re-colours every tool the player is carrying.
+local function restyle(player: Player)
+	for _, container in { player:FindFirstChild("Backpack"), player.Character } do
+		for _, child in container:GetChildren() do
+			local kind = child:GetAttribute("DetailTool")
+			if child:IsA("Tool") and type(kind) == "string" then
+				styleTool(player, child, kind)
+			end
+		end
+	end
+end
+
 -- Makes the player carry exactly the current kit, in hotbar order. If anything they have
 -- is from another kit, everything is handed out again, so the slot numbers match the HUD's hints.
 local function giveTools(player: Player)
@@ -128,19 +160,26 @@ local function giveTools(player: Player)
 		if template then
 			local hasIt = backpack:FindFirstChild(toolName) or (character and character:FindFirstChild(toolName))
 			if not hasIt then
-				template:Clone().Parent = backpack
+				local tool = template:Clone()
+				styleTool(player, tool, toolName)
+				tool.Parent = backpack
 			end
 		end
 	end
 end
 
--- Builds a Layer from a folder of patches. `radii` lists every tool radius that works on it.
-local function buildLayer(folder: Folder, patches: { BasePart }, radii: { number }): Layer
+-- Every car has the same patches in the same places, so these lists are worked out for
+-- the first car only and shared by all of them. Keyed by layer name ("Body", "Tires").
+local sharedNeighbours: { [string]: { [number]: { { number } } } } = {}
+
+local function neighboursFor(layerName: string, patches: { BasePart }, radii: { number }): { [number]: { { number } } }
+	local shared = sharedNeighbours[layerName]
+	if shared then
+		return shared
+	end
 	local count = #patches
-	local indexOf: { [BasePart]: number } = {}
 	local centres: { Vector3 } = {}
 	for index, patch in patches do
-		indexOf[patch] = index
 		centres[index] = patch.Position
 	end
 
@@ -163,13 +202,23 @@ local function buildLayer(folder: Folder, patches: { BasePart }, radii: { number
 		end
 		neighbours[radius] = perPatch
 	end
+	sharedNeighbours[layerName] = neighbours
+	return neighbours
+end
+
+-- Builds a Layer from a folder of patches. `radii` lists every tool radius that works on it.
+local function buildLayer(layerName: string, folder: Folder, patches: { BasePart }, radii: { number }): Layer
+	local indexOf: { [BasePart]: number } = {}
+	for index, patch in patches do
+		indexOf[patch] = index
+	end
 
 	return {
 		folder = folder,
 		patches = patches,
-		grid = DirtGrid.new(count),
+		grid = DirtGrid.new(#patches),
 		indexOf = indexOf,
-		neighbours = neighbours,
+		neighbours = neighboursFor(layerName, patches, radii),
 	}
 end
 
@@ -216,15 +265,14 @@ local function finishStage(job: Active, stageIndex: number)
 	print("[Job] Step done: " .. stage.label)
 	JobEvent:FireAllClients("StepDone", stageIndex)
 
-	-- If the next step works on the same patches, the grid now means "left to do",
-	-- so start it full again.
+	-- The grid means "left to do", so fill it again for the next step (it may work on
+	-- patches an earlier step already finished, like waxing the body after the tires).
 	if not JobFlow.advance(job.flow) then
 		local nextStage = stages[JobFlow.current(job.flow)]
-		if nextStage.layer == stage.layer then
-			DirtGrid.reset(layer.grid)
-			for index = 1, #layer.patches do
-				updatePatchVisual(nextStage.look, layer, index)
-			end
+		local nextLayer = job.car.layers[nextStage.layer]
+		DirtGrid.reset(nextLayer.grid)
+		for index = 1, #nextLayer.patches do
+			updatePatchVisual(nextStage.look, nextLayer, index)
 		end
 	end
 end
@@ -314,10 +362,12 @@ local function onToolHit(player: Player, patch: unknown)
 	end
 
 	-- Clean the hit patch and everything near it (for this tool's radius).
+	-- Upgraded tools remove more with each hit.
+	local amount = toolConfig.amount * Growth.toolPower(player, stage.tool)
 	local cleanedSomething = false
 	for _, index in layer.neighbours[toolConfig.radius][hitIndex] do
 		if DirtGrid.getDirt(layer.grid, index) > 0 then
-			DirtGrid.clean(layer.grid, index, toolConfig.amount)
+			DirtGrid.clean(layer.grid, index, amount)
 			updatePatchVisual(stage.look, layer, index)
 			cleanedSomething = true
 		end
@@ -375,6 +425,10 @@ function JobService.init()
 		contributors[player.UserId] = nil
 	end
 
+	Growth.onStyleChanged(restyle)
+	-- Their skin is only known once the save has loaded.
+	PlayerData.onLoaded(restyle)
+
 	Players.PlayerAdded:Connect(setupPlayer)
 	Players.PlayerRemoving:Connect(cleanupPlayer)
 	for _, player in Players:GetPlayers() do
@@ -404,8 +458,8 @@ function JobService.prepare(clientId: string, car: Model, body: { BasePart }, ti
 	cars[clientId] = {
 		model = car,
 		layers = {
-			Body = buildLayer(car:FindFirstChild("Dirt") :: Folder, body, radii.Body),
-			Tires = buildLayer(car:FindFirstChild("Tires") :: Folder, tires, radii.Tires),
+			Body = buildLayer("Body", car:FindFirstChild("Dirt") :: Folder, body, radii.Body),
+			Tires = buildLayer("Tires", car:FindFirstChild("Tires") :: Folder, tires, radii.Tires),
 		},
 	}
 end
@@ -517,6 +571,11 @@ function JobService.contributors(): { Player }
 		end
 	end
 	return list
+end
+
+-- True while a job is running that this player has cleaned on.
+function JobService.isContributor(player: Player): boolean
+	return active ~= nil and contributors[player.UserId] == true
 end
 
 -- Ends the job (the car keeps its look) and returns the contributors.

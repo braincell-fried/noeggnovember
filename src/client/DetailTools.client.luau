@@ -1,6 +1,6 @@
 --!strict
 -- Client side of the detailing tools (Sponge, Bucket, TireBrush, PressureWasher,
--- FoamCannon). While the player uses a tool, aim a ray from the middle of the screen
+-- FoamCannon, Polisher). While the player uses a tool, aim a ray from the middle of the screen
 -- (where the crosshair is), show effects and sounds, and tell the server which patch is
 -- being worked on.
 -- The server re-checks everything, so this is only a request.
@@ -16,6 +16,7 @@ local player = Players.LocalPlayer
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ToolEffects = require(script.Parent.ToolEffects)
 local ToolHit = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ToolHit") :: RemoteEvent
 
 local SEND_INTERVAL: number = 1 / Config.CLIENT_SEND_RATE
@@ -32,21 +33,6 @@ for _, kit in Config.KITS do
 		toolTags[stage.tool] = if stage.layer == "Tires" then Config.TIRE_TAG else Config.DIRT_TAG
 	end
 end
-
--- Which sound each tool plays, and whether it loops while held.
-local toolSounds: { [string]: { asset: string, looping: boolean } } = {
-	Sponge = { asset = Config.SOUNDS.SPONGE_LOOP, looping = true },
-	Bucket = { asset = Config.SOUNDS.BUCKET_SPLASH, looping = false },
-	TireBrush = { asset = Config.SOUNDS.BRUSH_LOOP, looping = true },
-	PressureWasher = { asset = Config.SOUNDS.WASHER_LOOP, looping = true },
-	FoamCannon = { asset = Config.SOUNDS.FOAM_LOOP, looping = true },
-}
-
--- Tools that spray a visible stream from the handle to where you aim.
-local streamLooks: { [string]: { color: Color3, width0: number, width1: number } } = {
-	PressureWasher = { color = Color3.fromRGB(170, 215, 255), width0 = 0.12, width1 = 0.55 },
-	FoamCannon = { color = Color3.fromRGB(255, 255, 255), width0 = 0.25, width1 = 1.3 },
-}
 
 -- The tool settings this script uses (same shape as Config.TOOLS entries).
 type ToolSettings = {
@@ -295,60 +281,6 @@ end
 
 -- Tool tracking -----------------------------------------------------------
 
--- Makes the particle emitter for a tool (Enabled false: we only use Emit).
-local function makeEmitter(toolName: string, parent: Attachment): ParticleEmitter
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Name = "Effect"
-	emitter.Enabled = false
-	emitter.Rate = 0
-	if toolName == "Sponge" then
-		-- White bubbles floating up.
-		emitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
-		emitter.Size = NumberSequence.new(0.25, 0.4)
-		emitter.Lifetime = NumberRange.new(0.4, 0.8)
-		emitter.Speed = NumberRange.new(1, 3)
-		emitter.Acceleration = Vector3.new(0, 2, 0)
-		emitter.SpreadAngle = Vector2.new(60, 60)
-	elseif toolName == "Bucket" then
-		-- Blue water burst.
-		emitter.Color = ColorSequence.new(Color3.fromRGB(110, 170, 255))
-		emitter.LightEmission = 0.3
-		emitter.Size = NumberSequence.new(0.35, 0.15)
-		emitter.Lifetime = NumberRange.new(0.4, 0.8)
-		emitter.Speed = NumberRange.new(6, 12)
-		emitter.Acceleration = Vector3.new(0, -25, 0)
-		emitter.SpreadAngle = Vector2.new(70, 70)
-	elseif toolName == "PressureWasher" then
-		-- Fine fast splash where the stream lands.
-		emitter.Color = ColorSequence.new(Color3.fromRGB(180, 220, 255))
-		emitter.LightEmission = 0.3
-		emitter.Size = NumberSequence.new(0.2, 0.1)
-		emitter.Lifetime = NumberRange.new(0.25, 0.5)
-		emitter.Speed = NumberRange.new(8, 14)
-		emitter.Acceleration = Vector3.new(0, -30, 0)
-		emitter.SpreadAngle = Vector2.new(80, 80)
-	elseif toolName == "FoamCannon" then
-		-- Big slow foam puffs.
-		emitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
-		emitter.Size = NumberSequence.new(0.6, 1.1)
-		emitter.Transparency = NumberSequence.new(0.1, 1)
-		emitter.Lifetime = NumberRange.new(0.5, 0.9)
-		emitter.Speed = NumberRange.new(0.5, 2)
-		emitter.Acceleration = Vector3.new(0, -3, 0)
-		emitter.SpreadAngle = Vector2.new(90, 90)
-	else
-		-- Dark droplets.
-		emitter.Color = ColorSequence.new(Color3.fromRGB(50, 40, 30))
-		emitter.Size = NumberSequence.new(0.2, 0.3)
-		emitter.Lifetime = NumberRange.new(0.3, 0.6)
-		emitter.Speed = NumberRange.new(2, 5)
-		emitter.Acceleration = Vector3.new(0, -15, 0)
-		emitter.SpreadAngle = Vector2.new(70, 70)
-	end
-	emitter.Parent = parent
-	return emitter
-end
-
 -- Removes everything we made for one tool.
 local function untrackTool(tool: Tool)
 	local track = tracked[tool]
@@ -391,12 +323,12 @@ local function trackTool(tool: Tool)
 	local attachment = Instance.new("Attachment")
 	attachment.Name = "DetailEffect_" .. toolName
 	attachment.Parent = Workspace.Terrain
-	local emitter = makeEmitter(toolName, attachment)
+	local emitter = ToolEffects.emitter(toolName, attachment)
 
 	-- Sound: AudioPlayer -> Wire -> shared 2D output.
 	local audio: AudioPlayer? = nil
 	local wire: Wire? = nil
-	local soundInfo = toolSounds[toolName]
+	local soundInfo = ToolEffects.sounds[toolName]
 	if soundInfo then
 		local newAudio = Instance.new("AudioPlayer")
 		newAudio.Name = "Sound_" .. toolName
@@ -416,7 +348,7 @@ local function trackTool(tool: Tool)
 	end
 
 	local beam: Beam? = nil
-	local look = streamLooks[toolName]
+	local look = ToolEffects.streams[toolName]
 	if look then
 		local newBeam = Instance.new("Beam")
 		newBeam.Name = "Stream"

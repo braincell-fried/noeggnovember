@@ -2,7 +2,8 @@
 -- Over-the-shoulder camera while a detailing tool is held. It zooms in, offsets the
 -- camera to the side, shows a crosshair, locks the mouse to the centre (mouse users)
 -- and turns the character to face where the camera looks. Everything is put back
--- the moment the tool is put away or the character goes, and while a dialog is open.
+-- the moment the tool is put away or the character goes, and while a dialog or the
+-- phone menu is open.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -200,9 +201,14 @@ local function activate(character: Model)
 	RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, onRenderStep)
 end
 
+-- A dialog or the phone menu needs the mouse and the normal camera.
+local function screenBusy(): boolean
+	return player:GetAttribute("InDialog") == true or player:GetAttribute("InMenu") == true
+end
+
 -- Turn the camera on or off depending on what the character is holding.
 local function refresh(character: Model)
-	if holdsDetailTool(character) and player:GetAttribute("InDialog") ~= true then
+	if holdsDetailTool(character) and not screenBusy() then
 		activate(character)
 	else
 		deactivate()
@@ -232,12 +238,14 @@ player.CharacterRemoving:Connect(function()
 	disconnectAll(characterConnections)
 end)
 player.CharacterAdded:Connect(onCharacterAdded)
-player:GetAttributeChangedSignal("InDialog"):Connect(function()
+local function refreshCurrent()
 	local character = player.Character
 	if character then
 		refresh(character)
 	end
-end)
+end
+player:GetAttributeChangedSignal("InDialog"):Connect(refreshCurrent)
+player:GetAttributeChangedSignal("InMenu"):Connect(refreshCurrent)
 if player.Character then
 	onCharacterAdded(player.Character)
 end

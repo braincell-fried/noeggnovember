@@ -10,7 +10,10 @@
         "JobEvent": { "$className": "RemoteEvent" },
         "Dialog": { "$className": "RemoteEvent" },
         "DialogChoice": { "$className": "RemoteEvent" },
-        "Notify": { "$className": "RemoteEvent" }
+        "Notify": { "$className": "RemoteEvent" },
+        "Sync": { "$className": "RemoteEvent" },
+        "Action": { "$className": "RemoteEvent" },
+        "GiftOpened": { "$className": "RemoteEvent" }
       },
       "JobState": { "$className": "Folder" },
       "GameState": { "$className": "Folder" }
