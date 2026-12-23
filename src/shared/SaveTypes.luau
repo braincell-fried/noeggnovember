@@ -33,6 +33,15 @@ export type MissionData = {
 	done: { [string]: boolean },
 }
 
+-- How far an unfinished intro got, so leaving halfway does not start the story again.
+export type IntroData = {
+	phase: string, -- a Story phase
+	path: string,
+	stole: boolean,
+	cased: boolean,
+	jobDone: boolean,
+}
+
 export type Stats = { jobs: number, fiveStars: number, stolen: number, giftsOpened: number, returned: number }
 
 export type SaveData = {
@@ -42,6 +51,7 @@ export type SaveData = {
 	streetXp: number,
 	introDone: boolean,
 	path: string, -- "undecided" until the intro is over, then "good" or "bad"
+	intro: IntroData, -- only matters while introDone is false
 	van: number, -- 0..3
 	polisher: boolean,
 	tools: { [string]: number }, -- upgrade level 0..5
@@ -70,6 +80,7 @@ function SaveTypes.new(): SaveData
 		streetXp = 0,
 		introDone = false,
 		path = "undecided",
+		intro = { phase = "knock", path = "undecided", stole = false, cased = false, jobDone = false },
 		van = 0,
 		polisher = false,
 		tools = { Sponge = 0, Bucket = 0, TireBrush = 0, PressureWasher = 0, FoamCannon = 0, Polisher = 0 },

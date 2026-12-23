@@ -56,17 +56,17 @@ check("levelNeeded: negative level gives math.huge", Business.levelNeeded("clean
 check("levelNeeded: fractional level gives math.huge", Business.levelNeeded("shady", 0.5) == INF)
 check("levelNeeded: NaN level gives math.huge", Business.levelNeeded("clean", NAN) == INF)
 
--- perHour: 0 at level 0; clean is floor(300 * 1.7^(level-1)); shady is 120% of clean
+-- perHour: 0 at level 0; clean is floor(300 * 1.6^(level-1)); shady is 120% of clean
 check("perHour: clean level 0 is 0", Business.perHour("clean", 0) == 0)
 check("perHour: shady level 0 is 0", Business.perHour("shady", 0) == 0)
 check("perHour: clean level 1 is 300", Business.perHour("clean", 1) == 300)
-check("perHour: clean level 2 is 510", Business.perHour("clean", 2) == 510)
-check("perHour: clean level 3 is 867 (exact, no float drift)", Business.perHour("clean", 3) == 867)
-check("perHour: clean level 4 is 1473", Business.perHour("clean", 4) == 1473)
-check("perHour: clean level 10 is 35576", Business.perHour("clean", 10) == 35576)
+check("perHour: clean level 2 is 480", Business.perHour("clean", 2) == 480)
+check("perHour: clean level 3 is 768 (exact, no float drift)", Business.perHour("clean", 3) == 768)
+check("perHour: clean level 4 is 1228", Business.perHour("clean", 4) == 1228)
+check("perHour: clean level 10 is 20615", Business.perHour("clean", 10) == 20615)
 check("perHour: shady level 1 is 360", Business.perHour("shady", 1) == 360)
-check("perHour: shady level 3 is 1040", Business.perHour("shady", 3) == 1040)
-check("perHour: shady level 10 is 42691", Business.perHour("shady", 10) == 42691)
+check("perHour: shady level 3 is 921", Business.perHour("shady", 3) == 921)
+check("perHour: shady level 10 is 24738", Business.perHour("shady", 10) == 24738)
 check("perHour: level 11 gives 0", Business.perHour("clean", 11) == 0)
 check("perHour: negative level gives 0", Business.perHour("clean", -1) == 0)
 check("perHour: fractional level gives 0", Business.perHour("clean", 1.5) == 0)
@@ -81,7 +81,7 @@ amount, full = Business.earned(1, 1, 1000, 1000 + 1800)
 check("earned: half an hour of clean 1 and shady 1 is 330", amount == 330 and full == false)
 
 amount, full = Business.earned(3, 3, 1000, 1000 + 7200)
-check("earned: two hours of clean 3 and shady 3 is 3814", amount == 3814 and full == false)
+check("earned: two hours of clean 3 and shady 3 is 3378", amount == 3378 and full == false)
 
 amount, full = Business.earned(1, 0, 1000, 1000 + 90)
 check("earned: 90 seconds of clean 1 rounds down to 7", amount == 7 and full == false)
@@ -96,7 +96,7 @@ amount, full = Business.earned(1, 0, 1000, 1000 + 40 * 3600)
 check("earned: far past the cap still pays only 8 hours and is full", amount == 2400 and full == true)
 
 amount, full = Business.earned(10, 10, 1000, 1000 + 3600)
-check("earned: one hour at level 10 both lines is 78267", amount == 78267 and full == false)
+check("earned: one hour at level 10 both lines is 45353", amount == 45353 and full == false)
 
 amount, full = Business.earned(0, 0, 1000, 5000)
 check("earned: no levels gives 0", amount == 0 and full == false)

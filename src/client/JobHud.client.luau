@@ -13,7 +13,9 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
+local Goals = require(script.Parent.Goals)
 local HudLayout = require(script.Parent.HudLayout)
+local JobView = require(script.Parent.JobView)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -23,6 +25,7 @@ local jobEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("JobEven
 local TOOLS = Config.TOOLS
 
 local COLOR_DONE = Color3.fromRGB(110, 230, 120)
+local COLOR_FLASH = Color3.fromRGB(30, 110, 55) -- dark enough to read the green text on
 local COLOR_ACTIVE = Color3.fromRGB(255, 255, 255)
 local COLOR_TODO = Color3.fromRGB(150, 150, 155)
 local ROW_BACKGROUND = Color3.fromRGB(30, 30, 35)
@@ -197,7 +200,7 @@ local function applyLayout()
 		row.Size = UDim2.new(1, 0, 0, layout.rowHeight)
 	end
 
-	local active = jobState:GetAttribute("Active") == true
+	local active = JobView.isHere()
 	bar.Visible = active
 	checklist.Visible = active and not (inDialog and layout.compact)
 	reward.Visible = not inDialog
@@ -300,7 +303,7 @@ local function isHolding(toolName: string): boolean
 end
 
 local function refreshHint()
-	if jobState:GetAttribute("Active") ~= true then
+	if not JobView.isHere() then
 		hint.Visible = false
 		return
 	end
@@ -371,6 +374,7 @@ end
 for _, name in { "Active", "Kit", "Stage", "StageCount", "StagePercent", "ClientName" } do
 	jobState:GetAttributeChangedSignal(name):Connect(refreshAll)
 end
+JobView.onCityChanged(refreshAll)
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshHint)
 player:GetAttributeChangedSignal("InDialog"):Connect(applyLayout)
 -- The phone menu covers the screen, so the job display steps aside.
@@ -394,7 +398,7 @@ local function flashRow(index: number)
 	if not row then
 		return
 	end
-	row.BackgroundColor3 = COLOR_DONE
+	row.BackgroundColor3 = COLOR_FLASH
 	row.BackgroundTransparency = 0.1
 	TweenService:Create(row, TweenInfo.new(0.7), { BackgroundColor3 = ROW_BACKGROUND, BackgroundTransparency = 0.4 })
 		:Play()
@@ -404,7 +408,7 @@ local function showReward(amount: number)
 	popupId += 1
 	local myId = popupId
 
-	reward.Text = string.format("+$%d", math.floor(amount))
+	reward.Text = "+" .. Goals.money(amount)
 	reward.TextTransparency = 0
 	reward.TextStrokeTransparency = 0.4
 

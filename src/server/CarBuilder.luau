@@ -40,6 +40,7 @@ local function makeBlock(
 	part.Color = color
 	part.Material = Enum.Material.SmoothPlastic
 	part.Anchored = true
+	part.CanTouch = false
 	part.Parent = parent
 	return part
 end

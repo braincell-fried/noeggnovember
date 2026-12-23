@@ -91,7 +91,7 @@ local function upgrades(context: UiKit.Context)
 				key = "business_" .. line,
 				text = if locked
 					then "Locked"
-					elseif data.cash < price then string.format("%s\n%s more", Goals.money(price), Goals.money(price - data.cash))
+					elseif data.cash < price then string.format("%s\nNeed %s more", Goals.money(price), Goals.money(price - data.cash))
 					else (if level == 0 then "Start " else "Upgrade ") .. Goals.money(price),
 				color = UiKit.GREEN,
 				enabled = not locked and data.cash >= price,
@@ -133,19 +133,22 @@ local function loot(context: UiKit.Context)
 		local city = Cities.byId[lot.city]
 		local tier = if city then city.tier else 1
 		local trophied = data.trophies[lot.id] == true
+		local lines: { UiKit.Line } = {
+			{ text = string.format("From %s. Lucky's Pawn pays about %s.", lot.name, Goals.money(item.value * bonus)) },
+			{ text = string.format("Give back: +%d Craft XP, better reputation", 20 * tier), color = UiKit.GOOD },
+			{
+				text = if trophied
+					then "Already on your trophy shelf"
+					else string.format("Trophy: +%d Street XP (once)", 15 * tier),
+				color = UiKit.GOLD,
+			},
+		}
+		if not office then
+			table.insert(lines, { text = "Start a business first (you need an office)", color = UiKit.BAD })
+		end
 		UiKit.card(context, {
 			title = string.format("%s  x%d", item.name, count),
-			lines = {
-				{ text = string.format("%s's. A buyer pays about %s.", lot.name, Goals.money(item.value * bonus)) },
-				{ text = string.format("Give back: +%d Craft XP, better reputation", 20 * tier), color = UiKit.GOOD },
-				{
-					text = if trophied
-						then "Already on your trophy shelf"
-						else string.format("Trophy: +%d Street XP (once)", 15 * tier),
-					color = UiKit.GOLD,
-				},
-				if office then { text = "" } else { text = "Start a business first (you need an office)", color = UiKit.BAD },
-			},
+			lines = lines,
 			button = {
 				key = "return_" .. lot.id,
 				text = "Give it back",

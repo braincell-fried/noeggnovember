@@ -58,6 +58,7 @@ local function block(parent: Instance, name: string, size: Vector3, position: Ve
 	part.Color = color
 	part.Material = Enum.Material.SmoothPlastic
 	part.Anchored = true
+	part.CanTouch = false
 	part.Parent = parent
 	return part
 end

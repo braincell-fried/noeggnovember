@@ -58,9 +58,10 @@ local function cleanCost(level: number): number
 	return growFloor(2000, 21, 10, level)
 end
 
--- Earnings per hour of the clean line at a level, floor(300 * 1.7^(level-1)).
+-- Earnings per hour of the clean line at a level, floor(300 * 1.6^(level-1)).
+-- With 1.6 two full businesses earn about a fifth of what a top player makes by working.
 local function cleanPerHour(level: number): number
-	return growFloor(300, 17, 10, level - 1)
+	return growFloor(300, 16, 10, level - 1)
 end
 
 -- Price of the next level for a line, from the level you have now.

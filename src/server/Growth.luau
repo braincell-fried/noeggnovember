@@ -163,13 +163,25 @@ local function tickPlayer(player: Player, passed: number)
 	end
 end
 
+-- 1500 -> "1,500"
+local function withCommas(amount: number): string
+	local text = tostring(math.floor(amount))
+	while true do
+		local replaced, count = string.gsub(text, "^(%d+)(%d%d%d)", "%1,%2")
+		text = replaced
+		if count == 0 then
+			return text
+		end
+	end
+end
+
 -- While you were away --------------------------------------------------------------
 
 local function awayText(data: SaveData): string?
 	local parts = {}
 	local earned = GrowthShop.pending(data)
 	if earned > 0 then
-		table.insert(parts, string.format("Your company earned $%d. Collect it on your phone.", earned))
+		table.insert(parts, string.format("Your company earned $%s. Collect it on your phone.", withCommas(earned)))
 	end
 	local ready = 0
 	for i, id in data.farm.plots do
@@ -178,7 +190,7 @@ local function awayText(data: SaveData): string?
 		end
 	end
 	if ready > 0 then
-		table.insert(parts, string.format("%d plant(s) are ready in your garage.", ready))
+		table.insert(parts, if ready == 1 then "A plant is ready in your garage." else string.format("%d plants are ready in your garage.", ready))
 	end
 	if #parts == 0 then
 		return nil

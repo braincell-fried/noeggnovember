@@ -12,9 +12,13 @@ local SaveTypes = require(Shared:WaitForChild("SaveTypes"))
 
 local MenuReady = {}
 
--- now = server time, played = seconds played today. Returns ready, seconds until the next thing.
-function MenuReady.check(data: SaveTypes.SaveData, now: number, played: number): (boolean, number?)
-	local ready = data.gifts.boxes > 0 or data.gifts.rareBoxes > 0
+-- now = server time, played = seconds played today.
+-- Returns the names of the tabs with something ready, and seconds until the next thing.
+function MenuReady.check(data: SaveTypes.SaveData, now: number, played: number): ({ [string]: boolean }, number?)
+	local ready: { [string]: boolean } = {}
+	if data.gifts.boxes > 0 or data.gifts.rareBoxes > 0 then
+		ready.Gifts = true
+	end
 	local soonest: number? = nil
 	local function later(seconds: number)
 		if seconds > 0 and (not soonest or seconds < soonest) then
@@ -24,7 +28,7 @@ function MenuReady.check(data: SaveTypes.SaveData, now: number, played: number):
 
 	local claimed = if now // 86400 > data.gifts.day then 0 else data.gifts.claimed
 	if Gifts.playtimeReady(played, claimed) then
-		ready = true
+		ready.Gifts = true
 	elseif claimed < #Gifts.PLAYTIME then
 		later(Gifts.PLAYTIME[claimed + 1] * 60 - played)
 	end
@@ -32,7 +36,7 @@ function MenuReady.check(data: SaveTypes.SaveData, now: number, played: number):
 	for index, id in data.farm.plots do
 		local planted = data.farm.planted[index]
 		if Farm.isReady(id, planted, now) then
-			ready = true
+			ready.Farm = true
 		elseif id ~= "" then
 			later(Farm.secondsLeft(id, planted, now))
 		end
@@ -42,7 +46,7 @@ function MenuReady.check(data: SaveTypes.SaveData, now: number, played: number):
 	if business.clean + business.shady > 0 then
 		local _, full = Business.earned(business.clean, business.shady, business.since, now)
 		if full then
-			ready = true
+			ready.Business = true
 		else
 			later(business.since + Business.CAP_HOURS * 3600 - now)
 		end
@@ -51,7 +55,7 @@ function MenuReady.check(data: SaveTypes.SaveData, now: number, played: number):
 	for id in data.missions.active do
 		local mission = Missions.byId[id]
 		if mission and not data.missions.done[id] and (data.missions.progress[id] or 0) >= mission.goal.count then
-			ready = true
+			ready.Missions = true
 		end
 	end
 	return ready, soonest

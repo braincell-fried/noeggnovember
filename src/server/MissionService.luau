@@ -294,6 +294,9 @@ local function addCityGiver(city: Cities.City, data: Cities.Giver, track: Track)
 		end,
 	}
 	PlayerUtil.onPrompt(PlayerUtil.makePrompt(npc.root, "Talk", data.name, 0), function(player)
+		if PlayerUtil.cityOf(player) ~= city.id then
+			return -- walked in without a van; Travel is about to take them back
+		end
 		talk(player, giver)
 	end)
 end

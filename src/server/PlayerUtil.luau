@@ -2,6 +2,11 @@
 -- Small shared checks about players, used by several server scripts.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local PlayerData = require(script.Parent.PlayerData)
+
+local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 
 local PlayerUtil = {}
 
@@ -31,6 +36,12 @@ function PlayerUtil.isNear(player: Player, position: Vector3, distance: number):
 	return root ~= nil and (root.Position - position).Magnitude <= distance
 end
 
+-- The city this player is in. Travel keeps the attribute right.
+function PlayerUtil.cityOf(player: Player): string
+	local id = player:GetAttribute("City")
+	return if type(id) == "string" then id else "rustwood"
+end
+
 -- Makes a press-to-use prompt on a part. The server still re-checks range when it is used.
 function PlayerUtil.makePrompt(parent: BasePart, action: string, object: string, hold: number): ProximityPrompt
 	local prompt = Instance.new("ProximityPrompt")
@@ -43,7 +54,8 @@ function PlayerUtil.makePrompt(parent: BasePart, action: string, object: string,
 	return prompt
 end
 
--- Connects a prompt, ignoring players who are dead or too far from it.
+-- Connects a prompt, ignoring players who are dead or too far from it. Nothing can be used
+-- before the save has loaded, because pay and progress would have nowhere to go.
 function PlayerUtil.onPrompt(prompt: ProximityPrompt, callback: (player: Player) -> ())
 	prompt.Triggered:Connect(function(player: Player)
 		local part = prompt.Parent
@@ -51,9 +63,14 @@ function PlayerUtil.onPrompt(prompt: ProximityPrompt, callback: (player: Player)
 			return
 		end
 		-- A few extra studs allow for network delay.
-		if PlayerUtil.isNear(player, part.Position, prompt.MaxActivationDistance + 5) then
-			callback(player)
+		if not PlayerUtil.isNear(player, part.Position, prompt.MaxActivationDistance + 5) then
+			return
 		end
+		if not PlayerData.get(player) then
+			Notify:FireClient(player, "One moment, your save is still loading.", "info")
+			return
+		end
+		callback(player)
 	end)
 end
 

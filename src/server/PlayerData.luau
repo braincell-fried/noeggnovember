@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local ProfileStore = require(script.Parent.Vendor.ProfileStore)
+local Farm = require(ReplicatedStorage.Shared.Farm)
 local SaveTypes = require(ReplicatedStorage.Shared.SaveTypes)
 
 type SaveData = SaveTypes.SaveData
@@ -16,6 +17,8 @@ type Listener = (player: Player, data: SaveData) -> ()
 local STORE_NAME = "PlayerData"
 local SYNC_GAP = 0.4 -- at most one Sync per player in this many seconds
 local SAVE_GAP = 30 -- extra saves asked for by the game are at least this far apart
+-- Give up on loading after this long. Taking over a save from another server needs up to about 45 s.
+local LOAD_TIMEOUT = 90
 local LOAD_FAILED = "Your save could not be loaded. Please rejoin. Nothing was lost."
 local SESSION_ENDED = "Your save was closed here (server restart, or you joined somewhere else). Please rejoin."
 
@@ -40,6 +43,16 @@ function PlayerData.get(player: Player): SaveData?
 		return profile.Data
 	end
 	return nil
+end
+
+-- True while someone on this server is still waiting for their data.
+function PlayerData.anyLoading(): boolean
+	for _, player in Players:GetPlayers() do
+		if not leaving[player] and not profiles[player] then
+			return true
+		end
+	end
+	return false
 end
 
 -- Calls fn for every player whose data is loaded, now and later.
@@ -140,7 +153,8 @@ local function migrate(data: any)
 	local count = math.clamp(math.max(#data.farm.plots, #data.farm.planted), 3, 8)
 	for i = 1, count do
 		local seed = data.farm.plots[i]
-		plots[i] = if type(seed) == "string" then seed else ""
+		-- A seed that is no longer in the game would block its plot for ever, so it is cleared.
+		plots[i] = if type(seed) == "string" and Farm.seed(seed) then seed else ""
 		planted[i] = if plots[i] == "" then 0 else whole(data.farm.planted[i], 1e12, 0)
 	end
 	data.farm.plots = plots
@@ -164,11 +178,13 @@ local function load(player: Player)
 		return
 	end
 	loading[player] = true
+	local deadline = os.clock() + LOAD_TIMEOUT
 
 	local ok, profile = pcall(function()
 		return store:StartSessionAsync("User_" .. player.UserId, {
 			Cancel = function()
-				return gone(player)
+				-- With a Cancel function the library itself never gives up, so the time limit is here.
+				return gone(player) or os.clock() > deadline
 			end,
 		})
 	end)

@@ -8,7 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HudLayout = require(script.Parent.HudLayout)
 
 local TOAST_SECONDS = 4
-local TOAST_QUEUE_LIMIT = 12
+local TOAST_QUEUE_LIMIT = 6 -- older ones are dropped, so messages never lag far behind
 local TONES: { [string]: Color3 } = {
 	good = Color3.fromRGB(30, 110, 55),
 	bad = Color3.fromRGB(150, 40, 40),

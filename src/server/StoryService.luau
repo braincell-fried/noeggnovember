@@ -146,6 +146,72 @@ local function refresh()
 	end
 end
 
+-- Leaving halfway through the intro -------------------------------------------
+
+-- The phases worth coming back to, in order. Before that there is nothing to lose.
+local INTRO_ORDER: { Story.Phase } = { "leads", "mission_talk", "mission_job", "mission_return" }
+
+-- Notes how far the story is in the save of everyone who has not finished the intro yet.
+local function saveIntro()
+	local reached = table.find(INTRO_ORDER, state.phase)
+	if not reached then
+		return
+	end
+	for _, player in Players:GetPlayers() do
+		local data = PlayerData.get(player)
+		-- Never replace a player's own progress by an earlier point in someone else's story.
+		if data and not data.introDone and (table.find(INTRO_ORDER, data.intro.phase :: any) or 0) <= reached then
+			data.intro = {
+				phase = state.phase,
+				path = state.path,
+				stole = state.stole,
+				cased = state.cased,
+				jobDone = state.missionJobDone,
+			}
+		end
+	end
+end
+
+local unlockWasher: () -> ()
+
+-- A story that has not started yet picks up where the beginner left off last time.
+-- With several beginners it starts at the point the least advanced of them had reached.
+local function resumeIntro()
+	if state.phase ~= "knock" or JobService.isActive() or PlayerData.anyLoading() then
+		return
+	end
+	local intro: SaveTypes.IntroData? = nil
+	local lowest = math.huge
+	for _, player in Players:GetPlayers() do
+		local data = PlayerData.get(player)
+		if data and not data.introDone then
+			local reached = table.find(INTRO_ORDER, data.intro.phase :: any)
+			if not reached or (data.intro.path ~= "good" and data.intro.path ~= "bad") then
+				return -- somebody here is new: tell the whole story
+			end
+			if reached < lowest then
+				lowest = reached
+				intro = data.intro
+			end
+		end
+	end
+	if not intro then
+		return
+	end
+	state.phase = INTRO_ORDER[lowest]
+	state.path = if intro.path == "bad" then "bad" else "good"
+	state.stole = intro.stole
+	state.cased = intro.cased
+	state.missionJobDone = intro.jobDone
+	state.leadJobs = if state.phase == "leads" then 0 else state.leadsNeeded
+	-- The washer came with accepting the mission.
+	if state.phase == "mission_job" or state.phase == "mission_return" then
+		unlockWasher()
+	end
+	print(string.format("[Story] picked up at %s (%s)", state.phase, state.path))
+	refresh()
+end
+
 -- A neighbour walks over to Rosa's yard, says a few words and walks home.
 local function visit(id: string, offset: number)
 	local npc = ClientService.npcOf(id)
@@ -204,6 +270,7 @@ local function apply(event: Story.Event)
 	if not Story.apply(state, event) then
 		return
 	end
+	saveIntro()
 	if state.phase ~= before then
 		print(string.format("[Story] %s (%s)", state.phase, state.path))
 		if state.phase == "free" then
@@ -219,7 +286,7 @@ local function apply(event: Story.Event)
 	refresh()
 end
 
-local function unlockWasher()
+function unlockWasher()
 	Company.unlockPricing()
 	Company.grantWasher()
 	Company.refreshKit()
@@ -228,6 +295,7 @@ end
 -- A veteran brings their washer and pricing with them. With no beginner about and nothing
 -- started yet, the server also skips the intro; otherwise the story carries on as it was.
 local function welcomeVeterans()
+	resumeIntro()
 	if state.phase == "free" or JobService.isActive() then
 		return
 	end
@@ -241,7 +309,8 @@ local function welcomeVeterans()
 	if not veteran then
 		return
 	end
-	if state.phase == "knock" and not beginnerPresent() then
+	-- Someone whose save is still loading may turn out to be a beginner, so wait for them.
+	if state.phase == "knock" and not beginnerPresent() and not PlayerData.anyLoading() then
 		state.phase = "free"
 		state.path = if veteran.path == "bad" then "bad" else "good"
 		state.leadJobs = state.leadsNeeded

@@ -96,14 +96,17 @@ function Goals.objective(data: SaveData, cityId: string): string
 		if progress >= mission.goal.count then
 			return string.format("Done! Go see %s in %s", Goals.giver(mission), Goals.cityName(mission.city))
 		end
-		return string.format("%s: %s", Goals.giver(mission), Goals.progressText(mission, progress))
+		local text = string.format("%s: %s", Goals.giver(mission), Goals.progressText(mission, progress))
+		-- Say where, if working in this city would not count.
+		local where = mission.goal.city
+		return if where and where ~= cityId then text .. " in " .. Goals.cityName(where) else text
 	end
 	local cost = Progress.vanCost(data.van)
 	if cost then
 		for _, city in Cities.list do
 			if city.vanTier == data.van + 1 then
 				if data.cash >= cost then
-					return string.format("Your van for %s is ready to buy: open your phone", city.name)
+					return string.format("You can buy the van for %s! PHONE > Upgrades", city.name)
 				end
 				return string.format(
 					"Next: van for %s, %s / %s",

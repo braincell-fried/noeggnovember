@@ -41,7 +41,7 @@ function MenuFrame.build(playerGui: Instance, tabNames: { string }): View
 		return button
 	end
 
-	local phoneButton = textButton("Phone", gui, "MENU", UiKit.BLUE)
+	local phoneButton = textButton("Phone", gui, "PHONE", UiKit.BLUE)
 	local phoneCorner = phoneButton:FindFirstChildOfClass("UICorner")
 	if phoneCorner then
 		phoneCorner.CornerRadius = UDim.new(0.5, 0)
@@ -115,7 +115,6 @@ function MenuFrame.build(playerGui: Instance, tabNames: { string }): View
 	local closeButton = textButton("Close", panel, "✕", UiKit.GREY)
 	closeButton.Size = UDim2.fromOffset(44, 44)
 	closeButton.Position = UDim2.new(1, -50, 0, 6)
-	closeButton.Modal = true -- frees the mouse, even in first person
 
 	local status = Instance.new("TextLabel")
 	status.Name = "Status"

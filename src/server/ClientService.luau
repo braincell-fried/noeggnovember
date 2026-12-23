@@ -335,6 +335,9 @@ local function refusalFor(client: Client, player: Player): string?
 	if not h then
 		return "..."
 	end
+	if PlayerUtil.cityOf(player) ~= client.data.city then
+		return "You walked here? Come back with a van and we'll talk."
+	end
 	local availability = h.availability(client.data.id, player)
 	local now = os.clock()
 	local needs = client.data.needs
@@ -765,6 +768,9 @@ local function updateSuspicion(current: Job, now: number, dt: number)
 	end
 	local since = current.awaySince
 	local away = since ~= nil and now - since >= Config.AWAY_GRACE
+	if away and not seenInside and not seenCarrying then
+		current.culprit = nil -- the car being left alone fills the meter now, not something seen earlier
+	end
 
 	local nextMeter = Suspicion.step(
 		current.meter,
@@ -844,13 +850,31 @@ function ClientService.sellLoot(player: Player): number
 	return paid
 end
 
-local function setupClient(data: Clients.Lot, record: WorldBuilder.Lot, cars: Folder)
-	local carX = data.houseSize.X / 2 + 8
-	local position = record.cframe:PointToWorldSpace(Vector3.new(carX, 0, 16))
-	local model, body, tires = CarBuilder.build(position, data.carColor or Color3.new(0.5, 0.5, 0.5), cars)
-	model.Name = "Car_" .. data.id
-	JobService.prepare(data.id, model, body, tires)
+local carFolder = Instance.new("Folder")
+carFolder.Name = "Jobs"
+local readyCities: { [string]: boolean } = {}
 
+-- Builds the clients' cars in one city. Each car is about 160 parts, so a city gets its cars
+-- just before the first visitor arrives instead of when the server starts.
+function ClientService.prepareCity(cityId: string)
+	if readyCities[cityId] then
+		return
+	end
+	readyCities[cityId] = true
+	for id, client in clients do
+		local data, record = client.data, client.record
+		if data.city == cityId then
+			local carX = data.houseSize.X / 2 + 8
+			local position = record.cframe:PointToWorldSpace(Vector3.new(carX, 0, 16))
+			local model, body, tires =
+				CarBuilder.build(position, data.carColor or Color3.new(0.5, 0.5, 0.5), carFolder)
+			model.Name = "Car_" .. id
+			JobService.prepare(id, model, body, tires)
+		end
+	end
+end
+
+local function setupClient(data: Clients.Lot, record: WorldBuilder.Lot)
 	local npc = Npc.new(data.name, record.doorInside, {
 		shirt = data.color:Lerp(Color3.new(0, 0, 0), 0.25),
 		hair = if data.id == "rosa" then Color3.fromRGB(210, 210, 215) else Color3.fromRGB(70, 45, 30),
@@ -908,20 +932,14 @@ function ClientService.start(world: WorldBuilder.World, newHooks: Hooks)
 	hooks = newHooks
 	publishMeter(-1, "")
 
-	local cars = Instance.new("Folder")
-	cars.Name = "Jobs"
-	cars.Parent = Workspace
-	-- Cars are the bulk of the parts, so pause for a frame between cities.
-	local lastCity: string? = nil
+	carFolder.Parent = Workspace
 	for _, data in Clients.lots do
 		if data.kind == "client" then
-			if lastCity and data.city ~= lastCity then
-				task.wait()
-			end
-			lastCity = data.city
-			setupClient(data, world.lots[data.id], cars)
+			setupClient(data, world.lots[data.id])
 		end
 	end
+	-- Everyone starts in the first city; Travel asks for the others when somebody goes there.
+	ClientService.prepareCity(Cities.list[1].id)
 
 	Company.setKitApplier(function(kit)
 		if JobState:GetAttribute("Kit") ~= kit then

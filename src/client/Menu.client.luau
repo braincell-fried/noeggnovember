@@ -7,15 +7,16 @@ local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Goals = require(script.Parent.Goals)
 local HudLayout = require(script.Parent.HudLayout)
+local JobView = require(script.Parent.JobView)
 local MenuFrame = require(script.Parent.MenuFrame)
 local MenuReady = require(script.Parent.MenuReady)
 local SaveStore = require(script.Parent.SaveStore)
 local UiKit = require(script.Parent.UiKit)
+local Windows = require(script.Parent.Windows)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -59,11 +60,17 @@ local session = 0 -- goes up every time the menu opens, so an old timer loop sto
 local order = 0
 local tickers: { () -> () } = {}
 local redrawQueued = false
-local backpackWasOn = true
 local toolConnection: RBXScriptConnection? = nil
 
 local function usingGamepad(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+end
+
+-- Gives the gamepad something to hold on to, unless a gift is being opened on top.
+local function focusTab()
+	if usingGamepad() and not Windows.isOpen("gift") then
+		GuiService.SelectedObject = tabButtons[current]
+	end
 end
 
 local draw: () -> ()
@@ -162,8 +169,14 @@ local function updateDot()
 		return
 	end
 	local ready, nextIn = MenuReady.check(data, SaveStore.now(), SaveStore.playedSeconds())
-	dot.Visible = ready
-	if not ready and nextIn then
+	dot.Visible = next(ready) ~= nil
+	-- The same dot on the tab, so it is clear where to look.
+	for index, button in tabButtons do
+		local name = TABS[index].name
+		button.Text = if ready[name] then name .. " •" else name
+		button.TextColor3 = if ready[name] then UiKit.GOLD else UiKit.WHITE
+	end
+	if nextIn then
 		dotTimer = task.delay(nextIn + 1, updateDot)
 	end
 end
@@ -177,7 +190,7 @@ local function applyLayout()
 	end
 	local kit = jobState:GetAttribute("Kit")
 	local config = if type(kit) == "string" then Config.KITS[kit] else nil
-	local rows = if jobState:GetAttribute("Active") == true and config then #config.stages else 0
+	local rows = if JobView.isHere() and config then #config.stages else 0
 	local layout = HudLayout.compute(size.X, size.Y, rows, false)
 	phoneButton.Position = UDim2.fromOffset(layout.phone.x, layout.phone.y)
 	phoneButton.Size = UDim2.fromOffset(layout.phone.w, layout.phone.h)
@@ -188,6 +201,11 @@ local function applyLayout()
 	for _, button in tabButtons do
 		button.Size = UDim2.fromOffset(tabWidth, 44)
 	end
+	local preferred = UserInputService.PreferredInput
+	phoneButton.Text = if preferred == Enum.PreferredInput.KeyboardAndMouse
+		then "PHONE\n(M)"
+		elseif preferred == Enum.PreferredInput.Gamepad then "PHONE\n▲"
+		else "PHONE"
 	phoneButton.Visible = not open and player:GetAttribute("InDialog") ~= true
 end
 
@@ -204,9 +222,7 @@ end
 local function selectTab(index: number)
 	current = (index - 1) % #TABS + 1
 	page.CanvasPosition = Vector2.zero
-	if usingGamepad() then
-		GuiService.SelectedObject = tabButtons[current]
-	end
+	focusTab()
 	draw()
 end
 
@@ -228,7 +244,8 @@ local function close()
 	if selected and selected:IsDescendantOf(gui) then
 		GuiService.SelectedObject = nil
 	end
-	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, backpackWasOn)
+	closeButton.Modal = false
+	Windows.closed("menu")
 	player:SetAttribute("InMenu", false)
 	applyLayout()
 end
@@ -241,7 +258,7 @@ local function onCloseAction(_name: string, state: Enum.UserInputState): Enum.Co
 end
 
 local function onTabAction(_name: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-	if state == Enum.UserInputState.Begin then
+	if state == Enum.UserInputState.Begin and not Windows.isOpen("gift") then
 		selectTab(current + (if input.KeyCode == Enum.KeyCode.ButtonL1 then -1 else 1))
 	end
 	return Enum.ContextActionResult.Sink
@@ -265,9 +282,8 @@ local function openMenu()
 			end
 		end)
 	end
-	-- The hotbar would sit on top of the panel.
-	backpackWasOn = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack)
-	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+	Windows.opened("menu")
+	closeButton.Modal = true -- frees the mouse, even in first person
 
 	ContextActionService:BindAction(CLOSE_ACTION, onCloseAction, false, Enum.KeyCode.Backspace, Enum.KeyCode.ButtonB)
 	ContextActionService:BindAction(TAB_ACTION, onTabAction, false, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1)
@@ -301,8 +317,12 @@ for index, button in tabButtons do
 	end)
 end
 
-ContextActionService:BindAction(TOGGLE_ACTION, function(_name: string, state: Enum.UserInputState)
+ContextActionService:BindAction(TOGGLE_ACTION, function(_name: string, state: Enum.UserInputState, input: InputObject)
 	if player:GetAttribute("InDialog") == true then
+		return Enum.ContextActionResult.Pass
+	end
+	-- Once something is selected, D-pad up moves the selection (B closes the menu).
+	if input.KeyCode == Enum.KeyCode.DPadUp and (open or GuiService.SelectedObject ~= nil) then
 		return Enum.ContextActionResult.Pass
 	end
 	if state == Enum.UserInputState.Begin then
@@ -316,8 +336,9 @@ ContextActionService:BindAction(TOGGLE_ACTION, function(_name: string, state: En
 end, false, Enum.KeyCode.M, Enum.KeyCode.DPadUp)
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-	if open and usingGamepad() then
-		GuiService.SelectedObject = tabButtons[current]
+	applyLayout() -- the round button names the key to press
+	if open then
+		focusTab()
 	end
 end)
 
@@ -340,8 +361,8 @@ player:GetAttributeChangedSignal("City"):Connect(close)
 -- A redraw or a gift box can remove the focused button: give the gamepad a new one.
 GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(function()
 	task.defer(function()
-		if open and usingGamepad() and GuiService.SelectedObject == nil then
-			GuiService.SelectedObject = tabButtons[current]
+		if open and GuiService.SelectedObject == nil then
+			focusTab()
 		end
 	end)
 end)
@@ -349,6 +370,7 @@ gameState:GetAttributeChangedSignal("HasWasher"):Connect(queueDraw)
 for _, name in { "Active", "Kit" } do
 	jobState:GetAttributeChangedSignal(name):Connect(applyLayout)
 end
+JobView.onCityChanged(applyLayout)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 applyLayout()

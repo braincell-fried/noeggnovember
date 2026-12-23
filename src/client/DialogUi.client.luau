@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local HudLayout = require(script.Parent.HudLayout)
+local Windows = require(script.Parent.Windows)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -104,7 +105,6 @@ closeButton.Text = "✕"
 closeButton.Size = UDim2.fromOffset(44, 44)
 closeButton.AnchorPoint = Vector2.new(1, 0)
 closeButton.Position = UDim2.new(1, -6, 0, 6)
-closeButton.Modal = true -- frees the mouse, even in first person
 
 local function makeRow(name: string): Frame
 	local row = Instance.new("Frame")
@@ -134,7 +134,7 @@ end
 
 local minusButton = makeButton("Minus", GREY, quoteRow)
 minusButton.Text = "−"
-place(minusButton, 0, 0.12)
+place(minusButton, 0, 0.14)
 
 local valueLabel = Instance.new("TextLabel")
 valueLabel.Name = "Value"
@@ -143,19 +143,19 @@ valueLabel.TextColor3 = Color3.fromRGB(120, 255, 130)
 valueLabel.Font = Enum.Font.GothamBlack
 valueLabel.TextScaled = true
 limitText(valueLabel, 28)
-place(valueLabel, 0.13, 0.16)
+place(valueLabel, 0.145, 0.15)
 valueLabel.Parent = quoteRow
 
 local plusButton = makeButton("Plus", GREY, quoteRow)
 plusButton.Text = "+"
-place(plusButton, 0.3, 0.12)
+place(plusButton, 0.3, 0.14)
 
 local offerButton = makeButton("Offer", GREEN, quoteRow)
-place(offerButton, 0.43, 0.32)
+place(offerButton, 0.45, 0.31)
 
 local neverButton = makeButton("Never", GREY, quoteRow)
 neverButton.Text = "Never mind"
-place(neverButton, 0.76, 0.24)
+place(neverButton, 0.77, 0.23)
 
 gui.Parent = playerGui
 
@@ -249,6 +249,8 @@ local function close()
 	end
 	current = nil
 	panel.Visible = false
+	closeButton.Modal = false
+	Windows.closed("dialog")
 	ContextActionService:UnbindAction(CLOSE_ACTION)
 	local selected = GuiService.SelectedObject
 	if selected and selected:IsDescendantOf(gui) then
@@ -300,6 +302,8 @@ local function open(payload: Payload)
 		end
 	end
 	panel.Visible = true
+	closeButton.Modal = true -- frees the mouse, even in first person
+	Windows.opened("dialog")
 
 	if not wasOpen then
 		-- Backspace on keyboard, B on gamepad: same as the ✕ button.
@@ -321,11 +325,23 @@ local function open(payload: Payload)
 	selectFirst()
 end
 
+-- One press moves the price by about 4% of what the job is worth, always a multiple of
+-- the server's step: $5 on a $60 job, $100 on a $2,500 one.
+local JUMPS = { 100, 50, 20, 10, 5, 2 }
+local function jumpFor(quote: Quote): number
+	for _, times in JUMPS do
+		if times * quote.step <= quote.suggested * 0.04 then
+			return times * quote.step
+		end
+	end
+	return quote.step
+end
+
 local function stepPrice(direction: number)
 	local payload = current
 	local quote = payload and payload.quote
 	if quote then
-		price = math.floor(math.clamp(price + direction * quote.step, quote.min, quote.max))
+		price = math.floor(math.clamp(price + direction * jumpFor(quote), quote.min, quote.max))
 		showPrice()
 	end
 end

@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Cities = require(ReplicatedStorage.Shared.Cities)
+local CityDecor = require(script.Parent.CityDecor)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 
 local FRONT_Z = 14 -- local z of the outside of the front wall
@@ -56,6 +57,7 @@ local function block(parent: Instance, name: string, size: Vector3, cframe: CFra
 	part.Color = color
 	part.Material = Enum.Material.SmoothPlastic
 	part.Anchored = true
+	part.CanTouch = false -- nothing here uses touch events, so don't pay for them
 	part.Parent = parent
 	return part
 end
@@ -386,11 +388,14 @@ function WorldBuilder.build(): World
 		cityFolder.Name = city.id
 		buildScenery(cityFolder, city)
 		cityFolder.Parent = folder
+		local cityLots: { Clients.Lot } = {}
 		for _, data in Clients.lots do
 			if data.city == city.id then
 				lots[data.id] = buildLot(folder, data, city.origin)
+				table.insert(cityLots, data)
 			end
 		end
+		CityDecor.build(cityFolder, city, cityLots)
 		local vanSpot = city.origin + city.vanSpot
 		cities[city.id] = {
 			data = city,

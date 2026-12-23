@@ -11,6 +11,7 @@ local Growth = require(script.Parent.Growth)
 local PlayerData = require(script.Parent.PlayerData)
 local ToolFactory = require(script.Parent.ToolFactory)
 
+local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
 local DirtGrid = require(ReplicatedStorage.Shared.DirtGrid)
 local JobFlow = require(ReplicatedStorage.Shared.JobFlow)
@@ -284,8 +285,8 @@ local function onToolHit(player: Player, patch: unknown)
 	if not job or JobFlow.isDone(job.flow) then
 		return
 	end
-	-- 2. Rate limit.
-	if player.Parent == nil or not takeToken(player) then
+	-- 2. Rate limit. The save must be loaded too, or this work could not be paid.
+	if player.Parent == nil or not takeToken(player) or not PlayerData.get(player) then
 		return
 	end
 
@@ -535,6 +536,8 @@ function JobService.start(clientId: string, clientName: string, kit: string): bo
 	local job: Active = { clientId = clientId, car = car, flow = JobFlow.new(#KITS[kit].stages), kit = kit }
 	active = job
 	JobState:SetAttribute("ClientName", clientName)
+	local lot = Clients.byId[clientId]
+	JobState:SetAttribute("City", if lot then lot.city else nil)
 	publishState(job)
 	JobState:SetAttribute("Active", true)
 	return true

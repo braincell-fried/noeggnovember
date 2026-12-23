@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Actions = require(script.Parent.Actions)
+local ClientService = require(script.Parent.ClientService)
 local DialogService = require(script.Parent.DialogService)
 local Growth = require(script.Parent.Growth)
 local JobService = require(script.Parent.JobService)
@@ -20,6 +21,7 @@ local Skins = require(ReplicatedStorage.Shared.Skins)
 local HOME = "rustwood"
 local COOLDOWN = 3 -- seconds between two trips by one player
 local STREAM_TIMEOUT = 5
+local SPAWN_GRACE = 6 -- nobody can walk to another city this soon after coming to life
 -- Cities are 700 studs apart; closer than this counts as being in that city.
 local CITY_REACH = 350
 
@@ -31,12 +33,13 @@ local vans: { [string]: Model } = {}
 local vanSignature = ""
 local travelling: { [Player]: boolean } = {}
 local lastTrip: { [Player]: number } = {}
+local lastSpawn: { [Player]: number } = {}
 local connections: { [Player]: RBXScriptConnection } = {}
 local started = false
 
 local function cityOf(player: Player): string
-	local id = player:GetAttribute("City")
-	return if type(id) == "string" and world.cities[id] then id else HOME
+	local id = PlayerUtil.cityOf(player)
+	return if world.cities[id] then id else HOME
 end
 
 -- The vans -------------------------------------------------------------------
@@ -119,6 +122,13 @@ local function moveTo(player: Player, cityId: string)
 	end
 end
 
+-- From now on this player belongs to, and comes back to life in, this city.
+local function settle(player: Player, cityId: string)
+	ClientService.prepareCity(cityId)
+	player:SetAttribute("City", cityId)
+	player.RespawnLocation = spawns[cityId]
+end
+
 function Travel.go(player: Player, cityId: unknown)
 	if type(cityId) ~= "string" then
 		return
@@ -138,6 +148,7 @@ function Travel.go(player: Player, cityId: unknown)
 	end
 
 	travelling[player] = true
+	ClientService.prepareCity(city.id)
 	-- Ask for the far city to be sent to their device before they arrive there.
 	pcall(function()
 		player:RequestStreamAroundAsync(record.arrival, STREAM_TIMEOUT)
@@ -150,10 +161,33 @@ function Travel.go(player: Player, cityId: unknown)
 	end
 	lastTrip[player] = os.clock()
 	DialogService.close(player)
-	player:SetAttribute("City", city.id)
-	player.RespawnLocation = spawns[city.id]
+	settle(player, city.id)
 	moveTo(player, city.id)
 	DialogService.notify(player, "Welcome to " .. city.name .. "!", "info")
+end
+
+-- The cities are far apart, but the baseplate lets you walk between some of them. With a van
+-- that is fine and you simply arrive; without one you are brought back.
+local function checkBorder(player: Player)
+	local root = PlayerUtil.aliveRoot(player)
+	if not root or travelling[player] or os.clock() - (lastTrip[player] or -COOLDOWN) < COOLDOWN then
+		return
+	end
+	local here = cityOf(player)
+	for _, city in Cities.list do
+		if city.id ~= here and math.abs(root.Position.Z - city.origin.Z) < CITY_REACH then
+			lastTrip[player] = os.clock()
+			if os.clock() - (lastSpawn[player] or -SPAWN_GRACE) < SPAWN_GRACE then
+				moveTo(player, here) -- not a walk: they came to life in the wrong city
+			elseif hasRide(player, city) then
+				settle(player, city.id)
+			else
+				moveTo(player, here)
+				DialogService.notify(player, string.format("%s is a long way. You need a level %d van.", city.name, city.vanTier), "bad")
+			end
+			return
+		end
+	end
 end
 
 -- The prompt at the van offers the other three cities.
@@ -225,6 +259,7 @@ local function setupPlayer(player: Player)
 	-- Without this, Roblox could pick any city's spawn point for a new arrival.
 	player.RespawnLocation = spawns[cityOf(player)]
 	local function onCharacter(character: Model)
+		lastSpawn[player] = os.clock()
 		task.defer(function()
 			-- Safety net: if they appeared in the wrong city, move them.
 			task.wait()
@@ -265,6 +300,7 @@ function Travel.start(newWorld: WorldBuilder.World)
 		connections[player] = nil
 		travelling[player] = nil
 		lastTrip[player] = nil
+		lastSpawn[player] = nil
 		refreshVans(player)
 	end)
 
@@ -274,6 +310,15 @@ function Travel.start(newWorld: WorldBuilder.World)
 	-- Fired after buying a van and after changing paint, sign or slogan.
 	Growth.onStyleChanged(function()
 		refreshVans()
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			for _, player in Players:GetPlayers() do
+				checkBorder(player)
+			end
+		end
 	end)
 end
 

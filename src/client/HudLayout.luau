@@ -68,14 +68,16 @@ function HudLayout.compute(width: number, height: number, rows: number, inDialog
 	local toastHeight = 56
 	local toastMax = 3
 	if compact then
-		toastHeight = math.clamp(math.floor((height - 92 - toastY - 2 * HudLayout.TOAST_GAP) / 3), 24, 30)
+		-- Two messages with room for two lines each: three thin ones were too small to read.
+		toastMax = 2
+		toastHeight = math.clamp(math.floor((height - 92 - toastY - HudLayout.TOAST_GAP) / 2), 30, 46)
 	end
 	local toastX = width - toastW - 6
 	if compact and inDialog then
 		-- The dialog is wide on phones, so messages move to the top centre while it is open.
-		toastMax = 2
 		toastX = math.floor((width - toastW) / 2)
 		toastY = objective.y + objective.h + 3
+		toastHeight = math.clamp(math.floor((height - 136 - toastY) / 2), 28, 46)
 	end
 
 	-- Bottom centre. On phones it stays between the thumbstick and the jump button.
@@ -112,7 +114,7 @@ function HudLayout.compute(width: number, height: number, rows: number, inDialog
 		-- One message at a time, over the menu's status line, so it never hides a button.
 		toastMax = 1
 		toastHeight = 30
-		toastW = math.min(toastW, menu.w - 12)
+		toastW = math.min(700, menu.w - 12)
 		toastX = math.floor((width - toastW) / 2)
 		toastY = menu.y + 52
 	end

@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 
 local Goals = require(script.Parent.Goals)
 local HudLayout = require(script.Parent.HudLayout)
+local JobView = require(script.Parent.JobView)
 local SaveStore = require(script.Parent.SaveStore)
 local Toasts = require(script.Parent.Toasts)
 
@@ -178,7 +179,7 @@ local function readString(source: Instance, name: string): string
 end
 
 local function jobRows(): number
-	if jobState:GetAttribute("Active") ~= true then
+	if not JobView.isHere() then
 		return 0
 	end
 	local kit = Config.KITS[readString(jobState, "Kit")]
@@ -278,9 +279,10 @@ local function refresh()
 	move(meter, layout.meter)
 
 	-- In free play the server sets no objective: show this player's own next goal.
+	-- Someone who finished the intro keeps their own goal while helping a beginner.
 	local text = readString(gameState, "Objective")
 	local data = SaveStore.get()
-	if text == "" and data and readString(gameState, "Phase") == "free" then
+	if data and (data.introDone or (text == "" and readString(gameState, "Phase") == "free")) then
 		local city = readString(player, "City")
 		text = Goals.objective(data, if city ~= "" then city else "rustwood")
 	end
@@ -311,7 +313,7 @@ local function refresh()
 	local heat = math.ceil(readNumber(player, "Heat", 0))
 	setChip(heatChip, heat > 0, string.format("Heat %d", heat))
 	local loot = math.floor(readNumber(player, "Loot", 0))
-	setChip(lootChip, loot > 0, string.format("Loot: %d", loot))
+	setChip(lootChip, loot > 0, string.format("Loot %d", loot))
 	local carrying = readString(player, "Carrying")
 	setChip(carryingChip, carrying ~= "", "Carrying: " .. carrying)
 	chips.Visible = not covered
@@ -348,6 +350,7 @@ end)
 for _, name in { "Active", "Kit" } do
 	jobState:GetAttributeChangedSignal(name):Connect(refreshAll)
 end
+JobView.onCityChanged(refreshAll)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshAll)
 
 -- Levels and the next goal come from the saved data.

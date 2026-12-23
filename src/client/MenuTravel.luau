@@ -48,7 +48,7 @@ local function render(context: UiKit.Context)
 		if not owns then
 			local price = Progress.vanCost(city.vanTier - 1)
 			table.insert(lines, {
-				text = string.format("Needs van %d%s", city.vanTier, if price then " (" .. Goals.money(price) .. ")" else ""),
+				text = string.format("Needs van %d%s. Buy it under Upgrades.", city.vanTier, if price then " (" .. Goals.money(price) .. ")" else ""),
 				color = UiKit.BAD,
 			})
 			if team then

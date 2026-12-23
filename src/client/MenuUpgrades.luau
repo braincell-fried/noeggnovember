@@ -22,7 +22,7 @@ local function buy(context: UiKit.Context, key: string, price: number, action: s
 	return {
 		key = key,
 		text = if short > 0
-			then string.format("%s\n%s more", Goals.money(price), Goals.money(short))
+			then string.format("%s\nNeed %s more", Goals.money(price), Goals.money(short))
 			else "Buy " .. Goals.money(price),
 		color = UiKit.GREEN,
 		enabled = short <= 0,

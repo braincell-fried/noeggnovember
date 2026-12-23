@@ -25,10 +25,11 @@ local function rewardText(mission: Missions.Mission): string
 		string.format("%d %s XP", reward.xp, if mission.track == "craft" then "Craft" else "Street"),
 	}
 	if reward.boxes > 0 then
-		table.insert(parts, string.format("%d gift box", reward.boxes))
+		table.insert(parts, string.format("%d gift box%s", reward.boxes, if reward.boxes > 1 then "es" else ""))
 	end
-	if (reward.rareBoxes or 0) > 0 then
-		table.insert(parts, string.format("%d RARE box", reward.rareBoxes or 0))
+	local rare = reward.rareBoxes or 0
+	if rare > 0 then
+		table.insert(parts, string.format("%d RARE box%s", rare, if rare > 1 then "es" else ""))
 	end
 	if reward.skin then
 		table.insert(parts, "a Legendary skin")
@@ -42,7 +43,7 @@ local function render(context: UiKit.Context)
 	local here = if type(value) == "string" then value else "rustwood"
 	local phase = gameState:GetAttribute("Phase")
 	if not data.introDone and phase ~= "free" then
-		UiKit.note(context, "Stories open up after your first jobs. Follow the arrow!")
+		UiKit.note(context, "Stories open up after your first jobs. Follow the goal at the top of the screen!")
 		return
 	end
 
@@ -51,7 +52,9 @@ local function render(context: UiKit.Context)
 	if #active == 0 then
 		UiKit.note(context, "Nothing running. Talk to a quest giver from the list below.")
 	end
+	local busyWith: { [string]: string } = {} -- one running story of each kind at a time
 	for _, mission in active do
+		busyWith[mission.track] = mission.title
 		local progress = data.missions.progress[mission.id] or 0
 		local done = progress >= mission.goal.count
 		local giver = Goals.giver(mission)
@@ -107,6 +110,8 @@ local function render(context: UiKit.Context)
 				lock = string.format("Needs van %d to reach %s", city.vanTier, city.name)
 			elseif Progress.levelOf(xp) < mission.level then
 				lock = string.format("%s level %d needed", label, mission.level)
+			elseif busyWith[track] then
+				lock = string.format("Finish \"%s\" first", busyWith[track])
 			end
 			UiKit.card(context, {
 				title = string.format("%s: %s", Goals.giver(mission), mission.title),

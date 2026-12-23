@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Goals = require(script.Parent.Goals)
 local UiKit = require(script.Parent.UiKit)
+local Windows = require(script.Parent.Windows)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -109,7 +110,6 @@ button.BorderSizePixel = 0
 button.Font = Enum.Font.GothamBold
 button.TextSize = 18
 button.TextColor3 = UiKit.WHITE
-button.Modal = true
 UiKit.corner(button, 8)
 button.Parent = stage
 
@@ -169,7 +169,8 @@ local function reveal()
 	shown = true
 	local color = UiKit.RARITY[gift.rarity]
 	box.Rotation = 0
-	tween(lid, 0.3, { Position = UDim2.new(0.5, 40, 0, 0), Rotation = 25 }, Enum.EasingStyle.Back)
+	-- The lid lands beside the box: above it, it would hide the rarity, which has the same colour.
+	tween(lid, 0.3, { Position = UDim2.new(0.5, 100, 0, 70), Rotation = 35 }, Enum.EasingStyle.Back)
 	burst(color)
 	rarityLine.Text = string.upper(gift.rarity)
 	rarityLine.TextColor3 = color
@@ -186,6 +187,12 @@ local function reveal()
 	button.Text = "Nice!"
 end
 
+local function focusButton()
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+		GuiService.SelectedObject = button
+	end
+end
+
 local function start(gift: Gift)
 	clear()
 	current = gift
@@ -200,9 +207,9 @@ local function start(gift: Gift)
 	detailLine.Text = ""
 	button.Text = "Skip"
 	gui.Enabled = true
-	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-		GuiService.SelectedObject = button
-	end
+	button.Modal = true -- frees the mouse
+	Windows.opened("gift")
+	focusButton()
 	local mine = run
 	task.spawn(function()
 		for _, angle in { -10, 10, -12, 12, -14, 14, 0 } do
@@ -222,6 +229,8 @@ local function hide()
 	clear()
 	current = nil
 	gui.Enabled = false
+	button.Modal = false
+	Windows.closed("gift")
 	ContextActionService:UnbindAction(BACK_ACTION)
 	if GuiService.SelectedObject == button then
 		local previous = previousSelection
@@ -253,6 +262,12 @@ local function onBack(_name: string, state: Enum.UserInputState): Enum.ContextAc
 	end
 	return Enum.ContextActionResult.Sink
 end
+
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+	if current then
+		focusButton()
+	end
+end)
 
 button.Activated:Connect(advance)
 backdrop.Activated:Connect(advance)
