@@ -1,0 +1,23 @@
+{
+  "name": "noeggnovember",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" },
+      "Remotes": {
+        "$className": "Folder",
+        "ToolHit": { "$className": "RemoteEvent" },
+        "JobEvent": { "$className": "RemoteEvent" },
+        "Dialog": { "$className": "RemoteEvent" },
+        "DialogChoice": { "$className": "RemoteEvent" },
+        "Notify": { "$className": "RemoteEvent" }
+      },
+      "JobState": { "$className": "Folder" },
+      "GameState": { "$className": "Folder" }
+    },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "StarterPlayerScripts": { "Client": { "$path": "src/client" } }
+    }
+  }
+}

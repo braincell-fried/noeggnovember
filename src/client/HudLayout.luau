@@ -1,0 +1,116 @@
+--!strict
+-- Where every HUD element goes. Plain numbers only (no engine calls), so overlaps can be
+-- checked outside Studio. All positions are pixels inside the safe area of the screen.
+-- Sizes are a share of the screen, kept between a smallest and a largest value.
+
+export type Rect = { x: number, y: number, w: number, h: number }
+
+export type Layout = {
+	compact: boolean, -- true on phones (short screens)
+	bar: Rect,
+	hint: Rect,
+	objective: Rect,
+	reward: Rect,
+	checklist: Rect,
+	rowHeight: number,
+	chips: Rect,
+	chipHeight: number,
+	meter: Rect,
+	toasts: Rect,
+	toastHeight: number,
+	toastMax: number,
+	dialog: Rect,
+}
+
+local HudLayout = {}
+
+HudLayout.ROW_GAP = 2
+HudLayout.TOAST_GAP = 3
+
+local function scaled(share: number, size: number, smallest: number, largest: number): number
+	return math.floor(math.clamp(share * size, smallest, largest))
+end
+
+local function centred(width: number, w: number, y: number, h: number): Rect
+	return { x = math.floor((width - w) / 2), y = y, w = w, h = h }
+end
+
+-- `rows` is the number of checklist rows (0 when there is no job).
+function HudLayout.compute(width: number, height: number, rows: number, inDialog: boolean): Layout
+	local compact = height < 600
+
+	-- Top centre, stacked: job bar, hint, objective, money popup.
+	local bar = centred(width, scaled(0.36, width, 220, 520), 4, scaled(0.09, height, 26, 44))
+	local hint = centred(width, scaled(0.44, width, 260, 700), bar.y + bar.h + 4, scaled(0.065, height, 18, 28))
+	local objectiveY = if rows > 0 then hint.y + hint.h + 4 else 4
+	local objective = centred(width, scaled(0.44, width, 260, 640), objectiveY, scaled(0.11, height, 30, 48))
+	local reward =
+		centred(width, scaled(0.25, width, 140, 400), objective.y + objective.h + 2, scaled(0.078, height, 22, 80))
+
+	-- Left column: checklist, then chips. On big screens it starts below the chat window.
+	local columnY = if compact then 4 else 290
+	local columnW = scaled(0.22, width, 140, 250)
+	local rowHeight = if compact then 19 else 28
+	local listHeight = if rows > 0 then rows * rowHeight + (rows - 1) * HudLayout.ROW_GAP else 0
+	local checklist = { x = 6, y = columnY, w = columnW, h = listHeight }
+	local chipHeight = if compact then 22 else 30
+	local chipsY = columnY + (if rows > 0 then listHeight + 4 else 0)
+	local chips = { x = 6, y = chipsY, w = columnW, h = chipHeight * 3 + HudLayout.ROW_GAP * 2 }
+
+	-- Just under the crosshair.
+	local meter = centred(width, scaled(0.24, width, 140, 300), math.floor(height * 0.5), scaled(0.07, height, 22, 30))
+
+	-- Right side, under the player list and above the jump button.
+	local toastW = scaled(0.33, width, 200, 420)
+	local toastY = if compact then math.max(122, objective.y + objective.h + 3) else 230
+	local toastHeight = 56
+	local toastMax = 3
+	if compact then
+		toastHeight = math.clamp(math.floor((height - 92 - toastY - 2 * HudLayout.TOAST_GAP) / 3), 24, 30)
+	end
+	local toastX = width - toastW - 6
+	if compact and inDialog then
+		-- The dialog is wide on phones, so messages move to the top centre while it is open.
+		toastMax = 2
+		toastX = math.floor((width - toastW) / 2)
+		toastY = objective.y + objective.h + 3
+	end
+
+	-- Bottom centre. On phones it stays between the thumbstick and the jump button.
+	local dialogW = if width < 600 then math.floor(width * 0.92) else scaled(1, width - 328, 300, 560)
+	local dialogH = 124
+	local dialogY = height - dialogH - 6
+	if not compact then
+		-- Between the left column and its mirror image, so it never covers the column in a small window.
+		dialogW = math.min(scaled(0.4, width, 480, 680), math.max(300, width - 2 * (columnW + 12)))
+		dialogH = 170
+		dialogY = height - dialogH - 100 -- above the hotbar
+		if inDialog then
+			-- In a small window there is only room for one or two messages above the dialog.
+			local room = dialogY - 3 - toastY + HudLayout.TOAST_GAP
+			toastMax = math.clamp(math.floor(room / (toastHeight + HudLayout.TOAST_GAP)), 1, 3)
+		end
+	end
+
+	local toasts =
+		{ x = toastX, y = toastY, w = toastW, h = toastMax * toastHeight + (toastMax - 1) * HudLayout.TOAST_GAP }
+
+	return {
+		compact = compact,
+		bar = bar,
+		hint = hint,
+		objective = objective,
+		reward = reward,
+		checklist = checklist,
+		rowHeight = rowHeight,
+		chips = chips,
+		chipHeight = chipHeight,
+		meter = meter,
+		toasts = toasts,
+		toastHeight = toastHeight,
+		toastMax = toastMax,
+		dialog = centred(width, dialogW, dialogY, dialogH),
+	}
+end
+
+return HudLayout
