@@ -50,7 +50,7 @@ type Speck = {
 }
 type Puddle = { part: Part, at: Vector3, size: number }
 type Joint = { joint: Instance, part: number, base: CFrame?, last: CFrame? }
-type Wet = { base: number, level: number, gain: number }
+type Wet = { base: number, level: number, gain: number, shown: number } -- shown = the shine on the part now
 type Sweep = { car: CFrame, from: number, to: number, age: number, patches: { BasePart }, nextSpark: number }
 
 type Session = {
@@ -99,6 +99,7 @@ local watched: { [BasePart]: boolean } = {} -- patches near the tool that still 
 local watchedStage = 0
 local neighbourCache: { [BasePart]: { BasePart } } = {}
 local lastCar: Model? = nil
+local paintSoakedAt = -math.huge
 
 local kickBound = false
 local beforeKick: CFrame? = nil
@@ -171,6 +172,16 @@ local function isDone(patch: BasePart): boolean
 	return patch.Transparency < 0.5 and sameColour(patch.Color, look.to)
 end
 
+-- White foam blobs would look like "still to do" in a step that washes white foam off.
+local function foamFits(): boolean
+	local stage = currentStage()
+	if not stage then
+		return false
+	end
+	local from = stage.look.from
+	return math.min(from.R, from.G, from.B) < 0.85
+end
+
 -- Patches that one hit on this patch also cleans.
 local function neighbours(patch: BasePart, radius: number): { BasePart }
 	local list = neighbourCache[patch]
@@ -219,15 +230,25 @@ end
 
 -- Wet gloss --------------------------------------------------------------------
 
+-- Shine goes in 8 steps, so a part is only touched when it really changes.
+local function shine(part: BasePart, entry: Wet)
+	local shown = entry.base + entry.gain * math.ceil(entry.level * 8) / 8
+	if shown ~= entry.shown then
+		entry.shown = shown
+		part.Reflectance = shown
+	end
+end
+
 local function soak(part: BasePart, gain: number)
 	local entry = wet[part]
 	if not entry then
-		entry = { base = (part.Reflectance :: number?) or 0, level = 0, gain = gain }
+		local base = (part.Reflectance :: number?) or 0
+		entry = { base = base, level = 0, gain = gain, shown = base }
 		wet[part] = entry
 	end
 	entry.level = 1
 	entry.gain = math.max(entry.gain, gain)
-	part.Reflectance = entry.base + entry.gain
+	shine(part, entry)
 	wetCharacter = player.Character
 end
 
@@ -247,7 +268,7 @@ local function dry(dt: number)
 			part.Reflectance = entry.base
 			wet[part] = nil
 		else
-			part.Reflectance = entry.base + entry.gain * entry.level
+			shine(part, entry)
 		end
 	end
 end
@@ -486,17 +507,24 @@ end
 
 local function findJoints(character: Model): { Joint }
 	local list: { Joint } = {}
-	local function add(partName: string, jointName: string, number: number)
+	-- Newer characters have an AnimationConstraint where older ones have a Motor6D, next to other
+	-- constraints, so the joint is chosen by its class. (R6 torsos hold several: name needed.)
+	local function add(partName: string, number: number, jointName: string?)
 		local part = character:FindFirstChild(partName)
-		local joint = part and part:FindFirstChild(jointName)
-		if joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint")) then
-			table.insert(list, { joint = joint, part = number, base = nil, last = nil })
+		if not part then
+			return
+		end
+		for _, child in part:GetChildren() do
+			if (child:IsA("Motor6D") or child:IsA("AnimationConstraint")) and (not jointName or child.Name == jointName) then
+				table.insert(list, { joint = child, part = number, base = nil, last = nil })
+				return
+			end
 		end
 	end
-	add("RightUpperArm", "RightShoulder", 1)
-	add("RightLowerArm", "RightElbow", 2)
-	add("RightHand", "RightWrist", 3)
-	add("Torso", "Right Shoulder", 1) -- older R6 characters
+	add("RightUpperArm", 1)
+	add("RightLowerArm", 2)
+	add("RightHand", 3)
+	add("Torso", 1, "Right Shoulder") -- older R6 characters
 	return list
 end
 
@@ -965,7 +993,7 @@ local function checkPatches(current: Session)
 				pops += 1
 				sparkle(current, patch.Position, 3)
 				if current.name == "FoamCannon" or current.name == "Sponge" then
-					stick(current, patch, true)
+					stick(current, patch, foamFits())
 				elseif current.name == "PressureWasher" or current.name == "Bucket" then
 					stick(current, patch, false)
 				end
@@ -1006,7 +1034,7 @@ local function work(current: Session, dt: number)
 			current.foamTimer = 0.2
 			local near = neighbours(part, Config.TOOLS[name].radius)
 			local pick = near[random:NextInteger(1, #near)]
-			if pick.Parent and isDone(pick) then
+			if pick.Parent and isDone(pick) and foamFits() then
 				stick(current, pick, true)
 			end
 		end
@@ -1138,8 +1166,11 @@ function WashFeel.hit(part: BasePart, position: Vector3, valid: boolean)
 		if isPatch(part) and part.Parent then
 			local car = part.Parent.Parent
 			if car and car:IsA("Model") then
+				-- the whole car only needs a look a few times a second
+				local due = car ~= lastCar or clock - paintSoakedAt > 0.3
 				lastCar = car
-				if name == "PressureWasher" or name == "Bucket" then
+				if due and (name == "PressureWasher" or name == "Bucket") then
+					paintSoakedAt = clock
 					soakPaint(car, 0.16)
 				end
 			end

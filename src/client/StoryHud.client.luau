@@ -261,6 +261,21 @@ local function setChip(chip: TextLabel, visible: boolean, text: string)
 	chip.Text = text
 end
 
+-- An open phone call counts down in the goal line (the server sets these attributes).
+local function callText(city: string): string?
+	local untilTime = player:GetAttribute("CallUntil")
+	if type(untilTime) ~= "number" then
+		return nil
+	end
+	return Goals.call(
+		player:GetAttribute("CallKind"),
+		player:GetAttribute("CallClient"),
+		player:GetAttribute("CallGiver"),
+		untilTime - Workspace:GetServerTimeNow(),
+		if city ~= "" then city else "rustwood"
+	)
+end
+
 local function refresh()
 	local size = gui.AbsoluteSize
 	if size.X <= 0 or size.Y <= 0 then
@@ -284,7 +299,7 @@ local function refresh()
 	local data = SaveStore.get()
 	if data and (data.introDone or (text == "" and readString(gameState, "Phase") == "free")) then
 		local city = readString(player, "City")
-		text = Goals.objective(data, if city ~= "" then city else "rustwood")
+		text = callText(city) or Goals.objective(data, if city ~= "" then city else "rustwood")
 	end
 	objective.Text = text
 	objective.Visible = text ~= ""
@@ -339,7 +354,7 @@ for _, name in
 do
 	gameState:GetAttributeChangedSignal(name):Connect(refresh)
 end
-for _, name in { "Heat", "Carrying", "Loot", "City" } do
+for _, name in { "Heat", "Carrying", "Loot", "City", "CallUntil", "CallClient" } do
 	player:GetAttributeChangedSignal(name):Connect(refresh)
 end
 player:GetAttributeChangedSignal("InDialog"):Connect(refreshAll)
@@ -356,11 +371,18 @@ gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshAll)
 -- Levels and the next goal come from the saved data.
 SaveStore.onChanged(refresh)
 
--- Distance on the marker, 4 times a second.
+-- Distance on the marker and the seconds of a phone call, 4 times a second.
 task.spawn(function()
 	while true do
 		task.wait(0.25)
 		updateDistance()
+		local data = SaveStore.get()
+		if data and data.introDone then
+			local text = callText(readString(player, "City"))
+			if text and objective.Text ~= text then
+				objective.Text = text
+			end
+		end
 	end
 end)
 

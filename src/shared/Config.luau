@@ -79,7 +79,8 @@ export type ConfigType = {
 local DIRT = Color3.fromRGB(110, 85, 55)
 local LIGHT_DIRT = Color3.fromRGB(165, 140, 105)
 local FOAM = Color3.fromRGB(255, 255, 255)
-local SUDS = Color3.fromRGB(225, 238, 255)
+-- Clearly blue: "done" must stand out from white foam, and from white paint while rinsing.
+local SUDS = Color3.fromRGB(170, 206, 245)
 local GRIME = Color3.fromRGB(80, 60, 40)
 local WAX = Color3.fromRGB(250, 240, 190)
 

@@ -67,8 +67,6 @@ local FOIL = Enum.Material.Foil
 local NEON = Enum.Material.Neon
 local METAL = Enum.Material.Metal
 local GLASS = Enum.Material.Glass
-local FABRIC = Enum.Material.Fabric
-local WOODEN = Enum.Material.Wood
 
 local drawings: { [string]: Drawing } = {
 	["signed baseball"] = {
@@ -141,10 +139,10 @@ local drawings: { [string]: Drawing } = {
 		},
 	},
 	["cuckoo clock"] = {
-		main = { size = V(1.1, 1.05, 0.55), color = WOOD, material = WOODEN },
+		main = { size = V(1.1, 1.05, 0.55), color = WOOD },
 		pieces = {
-			point(V(-0.38, 0.77, -0.02), 0.78, 0.5, 0.7, 1, RGB(75, 40, 22), WOODEN),
-			point(V(0.38, 0.77, -0.02), 0.78, 0.5, 0.7, -1, RGB(75, 40, 22), WOODEN),
+			point(V(-0.38, 0.77, -0.02), 0.78, 0.5, 0.7, 1, RGB(75, 40, 22)),
+			point(V(0.38, 0.77, -0.02), 0.78, 0.5, 0.7, -1, RGB(75, 40, 22)),
 			disc(V(0, -0.14, -0.31), 0.08, 0.64, WHITE),
 			box(V(0, -0.06, -0.37), V(0.08, 0.26, 0.04), DARK),
 			ball(V(0, 0.36, -0.36), 0.28, RGB(250, 205, 50)),
@@ -195,7 +193,7 @@ local drawings: { [string]: Drawing } = {
 			disc(V(0, -0.8, 0), 0.16, 1, GOLD, FOIL),
 			box(V(0, 0.1, -0.1), V(0.16, 2.6, 0.05), RGB(220, 60, 50)),
 			box(V(0, 0.4, -0.13), V(0.8, 0.14, 0.05), WHITE),
-			box(V(0, -1.4, 0.05), V(1.1, 0.2, 0.5), WOOD, WOODEN),
+			box(V(0, -1.4, 0.05), V(1.1, 0.2, 0.5), WOOD),
 		},
 	},
 	["silver ice cream scoop"] = {
@@ -271,7 +269,7 @@ local drawings: { [string]: Drawing } = {
 	["royal tiara"] = {
 		main = { size = V(0.5, 0.2, 0.5), color = GOLD, material = FOIL }, -- hidden in the cushion
 		pieces = {
-			post(V(0, -0.3, 0), 0.3, 1.7, RGB(120, 20, 50), FABRIC),
+			post(V(0, -0.3, 0), 0.3, 1.7, RGB(120, 20, 50)),
 			post(V(0, -0.05, 0), 0.22, 1.36, GOLD, FOIL),
 			point(V(-0.14, 0.4, -0.55), 0.28, 0.7, 0.14, 1, GOLD, FOIL),
 			point(V(0.14, 0.4, -0.55), 0.28, 0.7, 0.14, -1, GOLD, FOIL),
@@ -283,8 +281,8 @@ local drawings: { [string]: Drawing } = {
 	["enchanted top hat"] = {
 		main = { size = V(0.5, 0.5, 0.5), color = DARK }, -- hidden in the crown
 		pieces = {
-			post(V(0, -0.72, 0), 0.16, 1.66, DARK, FABRIC),
-			post(V(0, -0.02, 0), 1.3, 1.08, RGB(45, 35, 70), FABRIC),
+			post(V(0, -0.72, 0), 0.16, 1.66, DARK),
+			post(V(0, -0.02, 0), 1.3, 1.08, RGB(45, 35, 70)),
 			post(V(0, -0.45, 0), 0.26, 1.14, RGB(150, 60, 200)),
 			-- the rabbit's ears
 			post(V(-0.2, 0.95, 0), 0.66, 0.22, WHITE),

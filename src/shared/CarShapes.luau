@@ -251,7 +251,7 @@ function CarShapes.full(kind: Kind, plate: string?): { Piece }
 		span(list, "Mirror", "paint", 0.55, belt + 0.02, belt + 0.55, s.ws0 + 0.1, s.ws0 + 0.5, false, side * math.min(half + 0.02, 3.42))
 	end
 	for i, z in s.doors do
-		span(list, "Seam", "trim", wide + 0.03, math.max(bot, arch - 1.2) + 0.1, belt - 0.02, z - 0.04, z + 0.04)
+		span(list, "Seam", "trim", wide + 0.05, math.max(bot, arch - 1.2) + 0.1, belt - 0.02, z - 0.04, z + 0.04)
 		-- Handles go on the doors, not on the back panel.
 		local handles = if pickup or kind == "suv" then 1 elseif kind == "sports" then 0 else 2
 		if i <= handles then
@@ -266,14 +266,14 @@ function CarShapes.full(kind: Kind, plate: string?): { Piece }
 		for _, side in { -1, 1 } do
 			span(list, "BedSide", "paint", 0.3, deck, deck + 0.95, s.rr0, zb, true, side * (half - 0.15))
 		end
-		span(list, "Step", "trim", wide + 0.6, bot - 0.05, bot + 0.2, s.wf + g, s.wr - g)
+		span(list, "Step", "trim", wide + 0.6, bot - 0.05, bot + 0.2, s.wf + g + 0.04, s.wr - g - 0.04)
 		span(list, "Tailgate", "paint", wide - 0.6, deck, deck + 0.95, zb - 0.3, zb, true)
 		span(list, "CabBack", "paint", s.cab * 2 - 0.1, belt, belt + 0.7, s.rr1 - 0.2, s.rr1 + 0.02)
 	elseif kind == "suv" then
 		for _, side in { -1, 1 } do
 			span(list, "RoofRail", "rim", 0.22, s.roof - 0.02, s.roof + 0.28, s.ws1 + 0.3, s.rr1 - 0.3, false, side * (s.cab - 0.35))
 		end
-		span(list, "Cladding", "trim", wide + 0.16, bot, bot + 0.4, s.wf + g, s.wr - g)
+		span(list, "Cladding", "trim", wide + 0.16, bot - 0.03, bot + 0.4, s.wf + g + 0.04, s.wr - g - 0.04)
 		disc(list, "Spare", "tyre", 0, deck - 0.65, zb + 0.3, 0.5, 2.2)
 		disc(list, "SpareRim", "rim", 0, deck - 0.65, zb + 0.56, 0.08, 1.1)
 	elseif kind == "sports" then
@@ -287,11 +287,11 @@ function CarShapes.full(kind: Kind, plate: string?): { Piece }
 		for _, side in { -1, 1 } do
 			wedge(list, "Fin", "paint", 0.4, deck, deck + 0.95, zb - 2.6, zb, false, false, side * (half - 0.25))
 		end
-		span(list, "Step", "rim", wide + 0.6, bot - 0.05, bot + 0.2, s.wf + g, s.wr - g)
+		span(list, "Step", "rim", wide + 0.6, bot - 0.05, bot + 0.2, s.wf + g + 0.04, s.wr - g - 0.04)
 		wedge(list, "Ornament", "rim", 0.16, nose + 0.05, nose + 0.45, zf + 0.35, zf + 0.95, false)
-		span(list, "Chrome", "rim", wide + 0.06, arch - 0.5, arch - 0.38, s.wf + g, s.wr - g)
+		span(list, "Chrome", "rim", wide + 0.1, arch - 0.5, arch - 0.38, s.wf + g + 0.04, s.wr - g - 0.04)
 	elseif kind == "limousine" then
-		span(list, "Chrome", "rim", wide + 0.04, bot + 0.55, bot + 0.68, s.wf + g, s.wr - g)
+		span(list, "Chrome", "rim", wide + 0.1, bot + 0.55, bot + 0.68, s.wf + g + 0.04, s.wr - g - 0.04)
 		span(list, "Pole", "rim", 0.08, nose, nose + 1.3, zf + 0.5, zf + 0.58, false, half - 0.5)
 		span(list, "Flag", "tail", 0.06, nose + 0.85, nose + 1.3, zf + 0.58, zf + 1.3, false, half - 0.5)
 	end

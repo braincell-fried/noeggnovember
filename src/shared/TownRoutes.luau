@@ -62,13 +62,13 @@ function TownRoutes.lanes(city: string): { Lane }
 	return list
 end
 
--- Two lines on each pavement, one for each way. Lines 1 and 2 are the north side, 3 and 4 the south.
+-- Two lines on each pavement, one for each way, clear of the letterboxes at its back edge. Lines 1 and 2 are the north side, 3 and 4 the south.
 function TownRoutes.walks(city: string): { Lane }
 	local town = TOWNS[city]
 	if not town then
 		return NO_LANES
 	end
-	local list = { lane(13.2, -1, town), lane(14.6, 1, town), lane(-13.2, 1, town), lane(-14.6, -1, town) }
+	local list = { lane(13, -1, town), lane(14.3, 1, town), lane(-13, 1, town), lane(-14.3, -1, town) }
 	table.freeze(list :: any)
 	return list
 end

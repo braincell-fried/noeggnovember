@@ -1,5 +1,6 @@
 --!strict
--- Furniture for the homes, in house coordinates (the same frame as Facade.luau).
+-- Furniture for the homes, in house coordinates (the same frame as Facade.luau). The look is
+-- cartoon: chunky shapes in smooth, clear colours.
 -- -z faces the street, the floor top is at y 0.2, and the room runs from z 15 to the back wall.
 -- First the walls are finished (ceiling, wallpaper, curtains), so no outside paint shows. Then the
 -- furniture is placed, most important first, at the nearest spot that keeps clear of the door, the
@@ -345,7 +346,7 @@ local function panels(clear: Clearance, P: Palette, whole: boolean, mansion: boo
 	local high = top - t
 	local paper = P.paper
 	local out = {
-		bx("Ceiling", L, R, high, top, F, B, P.ceiling, "Plaster"),
+		bx("Ceiling", L, R, high, top, F, B, P.ceiling),
 		bx("Wallpaper", L, L + t, floor, high, F, B, paper),
 		bx("Wallpaper", L + t, R, floor, high, B - t, B, paper),
 	}
@@ -355,11 +356,11 @@ local function panels(clear: Clearance, P: Palette, whole: boolean, mansion: boo
 	local front = {
 		bx("Wallpaper", L + t, -6.5, floor, high, F, F + t, paper), -- left of the door
 		bx("Wallpaper", -6.5, R, 8, high, F, F + t, paper), -- above the door and the window
-		bx("Curtain", -1.5, 0.5, floor, 8, F, F + 0.3, P.curtain, "Fabric"),
-		bx("Wallpaper", 0.5, 6.5, floor, 3, F, F + t, paper), -- under the glass
+		bx("Wallpaper", -1.5, R, floor, 3, F, F + t, paper), -- under the window
+		bx("Curtain", -1.5, 0.5, 3, 8, F, F + 0.3, P.curtain),
 		bx("Wallpaper", 0.5, 6.5, 7, 8, F, F + t, paper), -- above the glass
-		bx("Wallpaper", 6.5, R, floor, 8, F, F + t, paper),
-		bx("Curtain", 6.5, 8.5, floor, 8, F + t, F + 0.3, P.curtain, "Fabric"),
+		bx("Curtain", 6.5, 8.5, 3, 8, F, F + 0.3, P.curtain),
+		bx("Wallpaper", 8.5, R, 3, 8, F, F + t, paper),
 		bx("Wallpaper", R - t, R, floor, high, F + t, 16, paper), -- right wall, before the window
 		bx("Wallpaper", R - t, R, floor, 3, 16, 22, paper),
 		bx("Wallpaper", R - t, R, 7, high, 16, 22, paper),
@@ -394,22 +395,22 @@ end
 -- Against the left wall, facing into the room: back, seat and two round arms.
 local function sofa(x: number, z: number, n: number, color: Colour): { Box }
 	return {
-		bx("SofaBack", x, x + 0.8, 0.2, 3.5, z, z + n, color, "Fabric"),
-		bx("SofaSeat", x + 0.8, x + 2.9, 0.2, 1.5, z, z + n, color, "Fabric"),
-		rod("SofaArm", "x", x + 0.8, x + 3.0, 2.0, z + 0.5, 1.0, color, "Fabric"),
-		rod("SofaArm", "x", x + 0.8, x + 3.0, 2.0, z + n - 0.5, 1.0, color, "Fabric"),
+		bx("SofaBack", x, x + 0.8, 0.2, 3.5, z, z + n, color),
+		bx("SofaSeat", x + 0.8, x + 2.9, 0.2, 1.5, z, z + n, color),
+		rod("SofaArm", "x", x + 0.8, x + 3.0, 2.0, z + 0.5, 1.0, color),
+		rod("SofaArm", "x", x + 0.8, x + 3.0, 2.0, z + n - 0.5, 1.0, color),
 	}
 end
 
 -- A round drum table in front of the sofa.
 local function coffeeTable(x: number, z: number, wood: Colour): { Box }
-	return { post("TableTop", x + 1.5, z + 1.5, 0.2, 1.7, 3, wood, "Wood") }
+	return { post("TableTop", x + 1.5, z + 1.5, 0.2, 1.7, 3, wood) }
 end
 
 -- A TV on a low stand against the right wall.
 local function tvSet(x: number, z: number, wood: Colour): { Box }
 	return {
-		bx("TvStand", x, x + 1.5, 0.2, 1.8, z, z + 5, wood, "Wood"),
+		bx("TvStand", x, x + 1.5, 0.2, 1.8, z, z + 5, wood),
 		bx("TvScreen", x + 0.8, x + 1.05, 1.8, 4.8, z + 0.4, z + 4.6, DARK, "Glass"),
 	}
 end
@@ -417,8 +418,8 @@ end
 -- Worktop on cupboards, a sink with its tap and a hob, against the left wall.
 local function kitchen(x: number, z: number, n: number, P: Palette): { Box }
 	return {
-		bx("Cupboards", x, x + 2.4, 0.2, 3.0, z, z + n, P.counter, "Wood"),
-		bx("Worktop", x, x + 2.7, 3.0, 3.35, z, z + n, P.worktop, "Marble"),
+		bx("Cupboards", x, x + 2.4, 0.2, 3.0, z, z + n, P.counter),
+		bx("Worktop", x, x + 2.7, 3.0, 3.35, z, z + n, P.worktop),
 		bx("Sink", x + 0.6, x + 2.2, 3.35, 3.45, z + 0.7, z + 2.4, STEEL, "Metal"),
 		bx("Hob", x + 0.5, x + 2.3, 3.35, 3.45, z + n - 2.5, z + n - 0.5, DARK, "Glass"),
 		post("Tap", x + 0.35, z + 1.55, 3.35, 4.3, 0.3, STEEL, "Metal"),
@@ -432,17 +433,17 @@ end
 -- A table on two plank legs.
 local function plankTable(x: number, z: number, wood: Colour): { Box }
 	return {
-		bx("TableTop", x, x + 3.6, 2.4, 2.7, z, z + 4.8, wood, "WoodPlanks"),
-		bx("TableLeg", x + 0.4, x + 3.2, 0.2, 2.4, z + 0.5, z + 0.8, wood, "Wood"),
-		bx("TableLeg", x + 0.4, x + 3.2, 0.2, 2.4, z + 4.0, z + 4.3, wood, "Wood"),
+		bx("TableTop", x, x + 3.6, 2.4, 2.7, z, z + 4.8, wood),
+		bx("TableLeg", x + 0.4, x + 3.2, 0.2, 2.4, z + 0.5, z + 0.8, wood),
+		bx("TableLeg", x + 0.4, x + 3.2, 0.2, 2.4, z + 4.0, z + 4.3, wood),
 	}
 end
 
 -- A long table on four turned legs (mansions).
 local function legTable(x: number, z: number, top: Colour, wood: Colour): { Box }
-	local out = { bx("TableTop", x, x + 4, 2.4, 2.75, z, z + 6.5, top, "Marble") }
+	local out = { bx("TableTop", x, x + 4, 2.4, 2.75, z, z + 6.5, top) }
 	for _, c in { { 0.5, 0.5 }, { 3.5, 0.5 }, { 0.5, 6 }, { 3.5, 6 } } do
-		table.insert(out, post("TableLeg", x + c[1], z + c[2], 0.2, 2.4, 0.4, wood, "Wood"))
+		table.insert(out, post("TableLeg", x + c[1], z + c[2], 0.2, 2.4, 0.4, wood))
 	end
 	return out
 end
@@ -451,29 +452,29 @@ end
 local function chair(x: number, z: number, color: Colour, high: boolean): { Box }
 	local back = if high then x + 1.3 else x
 	return {
-		bx("ChairSeat", x, x + 1.6, 0.2, 1.6, z, z + 1.6, color, "Fabric"),
-		bx("ChairBack", back, back + 0.3, 1.6, 3.8, z, z + 1.6, color, "Wood"),
+		bx("ChairSeat", x, x + 1.6, 0.2, 1.6, z, z + 1.6, color),
+		bx("ChairBack", back, back + 0.3, 1.6, 3.8, z, z + 1.6, color),
 	}
 end
 
 local function stool(x: number, z: number, wood: Colour): { Box }
-	return { post("Stool", x + 0.6, z + 0.6, 0.2, 1.8, 1.2, wood, "Wood") }
+	return { post("Stool", x + 0.6, z + 0.6, 0.2, 1.8, 1.2, wood) }
 end
 
 -- The headboard touches the back wall. A pillow and a turned-down blanket.
 local function bed(x: number, z: number, w: number, P: Palette): { Box }
 	return {
-		bx("BedBase", x, x + w, 0.2, 1.3, z, z + 6.4, P.wood, "Wood"),
-		bx("BedHead", x, x + w, 0.2, 4.4, z + 6.4, z + 6.8, P.wood, "Wood"),
-		bx("BedMattress", x + 0.2, x + w - 0.2, 1.3, 2.0, z + 0.2, z + 6.4, WHITE, "Fabric"),
-		bx("BedBlanket", x + 0.1, x + w - 0.1, 2.0, 2.3, z + 0.1, z + 4.4, P.sofa, "Fabric"),
-		rod("BedPillow", "x", x + 0.6, x + w - 0.6, 2.4, z + 5.5, 0.8, WHITE, "Fabric"),
+		bx("BedBase", x, x + w, 0.2, 1.3, z, z + 6.4, P.wood),
+		bx("BedHead", x, x + w, 0.2, 4.4, z + 6.4, z + 6.8, P.wood),
+		bx("BedMattress", x + 0.2, x + w - 0.2, 1.3, 2.0, z + 0.2, z + 6.4, WHITE),
+		bx("BedBlanket", x + 0.1, x + w - 0.1, 2.0, 2.3, z + 0.1, z + 4.4, P.sofa),
+		rod("BedPillow", "x", x + 0.6, x + w - 0.6, 2.4, z + 5.5, 0.8, WHITE),
 	}
 end
 
 local function nightstand(x: number, z: number, wood: Colour, shade: Colour): { Box }
 	return {
-		bx("Nightstand", x, x + 1.4, 0.2, 2.2, z, z + 1.4, wood, "Wood"),
+		bx("Nightstand", x, x + 1.4, 0.2, 2.2, z, z + 1.4, wood),
 		post("BedLamp", x + 0.7, z + 0.7, 2.2, 3.4, 1.2, shade, "Neon"),
 	}
 end
@@ -481,7 +482,7 @@ end
 local function plant(x: number, z: number, P: Palette): { Box }
 	return {
 		post("PlantPot", x + 1, z + 1, 0.2, 1.6, 1.3, P.pot),
-		ball("PlantLeaves", x + 1, 2.6, z + 1, 2.0, P.leaves, "LeafyGrass"),
+		ball("PlantLeaves", x + 1, 2.6, z + 1, 2.0, P.leaves),
 	}
 end
 
@@ -495,18 +496,18 @@ end
 -- A bookcase against the back wall with two rows of bright books.
 local function bookcase(x: number, z: number, P: Palette): { Box }
 	return {
-		bx("Bookcase", x, x + 3.8, 0.2, 6.6, z + 0.4, z + 1.6, P.wood, "Wood"),
+		bx("Bookcase", x, x + 3.8, 0.2, 6.6, z + 0.4, z + 1.6, P.wood),
 		bx("Books", x + 0.3, x + 3.2, 4.4, 5.6, z + 0.2, z + 0.4, P.curtain),
 		bx("Books", x + 0.6, x + 3.5, 2.4, 3.6, z + 0.2, z + 0.4, P.accent),
 	}
 end
 
 local function rug(x: number, z: number, w: number, d: number, color: Colour): { Box }
-	return { bx("Rug", x, x + w, 0.2, 0.27, z, z + d, color, "Fabric") }
+	return { bx("Rug", x, x + w, 0.2, 0.27, z, z + d, color) }
 end
 
 local function roundRug(x: number, z: number, d: number, color: Colour): { Box }
-	return { post("Rug", x + d / 2, z + d / 2, 0.2, 0.27, d, color, "Fabric") }
+	return { post("Rug", x + d / 2, z + d / 2, 0.2, 0.27, d, color) }
 end
 
 -- A piano against the right wall with its keyboard and a bench.
@@ -515,12 +516,12 @@ local function piano(x: number, z: number, body: Colour, seat: Colour): { Box }
 		bx("Piano", x, x + 1.6, 0.2, 4.4, z, z + 5.4, body),
 		bx("PianoKeys", x - 0.8, x, 2.4, 2.7, z + 0.3, z + 5.1, WHITE),
 		bx("PianoBlackKeys", x - 0.45, x, 2.7, 2.8, z + 0.6, z + 4.8, DARK),
-		bx("PianoBench", x - 2.4, x - 1.2, 0.2, 1.7, z + 1.4, z + 4.0, seat, "Fabric"),
+		bx("PianoBench", x - 2.4, x - 1.2, 0.2, 1.7, z + 1.4, z + 4.0, seat),
 	}
 end
 
 local function column(x: number, z: number, top: number): { Box }
-	return { post("Column", x + 0.7, z + 0.7, 0.2, top - Rooms.PANEL, 1.4, rgb(240, 236, 228), "Marble") }
+	return { post("Column", x + 0.7, z + 0.7, 0.2, top - Rooms.PANEL, 1.4, rgb(240, 236, 228)) }
 end
 
 -- Things on a wall ------------------------------------------------------------
@@ -565,7 +566,7 @@ end
 
 -- A framed picture 3.6 wide at eye height: sky, then hills and a sun, or two bold stripes.
 local function picture(gilt: boolean, wall: string, face: number, u: number, look: number, P: Palette): { Box }
-	local frame = hung(if gilt then "GiltFrame" else "Picture", wall, face, u, u + 3.6, 5.2, 7.8, 0, 0.2, P.frame, if gilt then "Foil" else "Wood")
+	local frame = hung(if gilt then "GiltFrame" else "Picture", wall, face, u, u + 3.6, 5.2, 7.8, 0, 0.2, P.frame, if gilt then "Foil" else nil)
 	local canvas = hung("PictureCanvas", wall, face, u + 0.3, u + 3.3, 5.5, 7.5, 0.2, 0.26, P.sky)
 	if look % 3 == 0 then
 		return {
@@ -594,28 +595,28 @@ end
 local function personal(id: string, x: number, z: number, B: number): { Box }
 	if id == "dave" then
 		return {
-			bx("PersonalWeightBench", x, x + 1.8, 0.2, 1.5, z, z + 4, DARK, "Fabric"),
+			bx("PersonalWeightBench", x, x + 1.8, 0.2, 1.5, z, z + 4, DARK),
 			rod("PersonalDumbbell", "x", x - 0.2, x + 2.0, 1.9, z + 2, 0.8, STEEL, "Metal"),
 		}
 	elseif id == "rosa" then
 		return {
 			post("PersonalBiscuitTin", x + 0.9, z + 0.9, 0.2, 1.7, 1.8, rgb(205, 165, 62), "Foil"),
-			ball("PersonalYarn", x + 0.9, 2.3, z + 0.9, 1.2, rgb(230, 115, 160), "Fabric"),
+			ball("PersonalYarn", x + 0.9, 2.3, z + 0.9, 1.2, rgb(230, 115, 160)),
 		}
 	elseif id == "tanya" then
 		return {
-			bx("PersonalToyChest", x, x + 2.8, 0.2, 1.7, z, z + 1.6, rgb(70, 140, 205), "WoodPlanks"),
+			bx("PersonalToyChest", x, x + 2.8, 0.2, 1.7, z, z + 1.6, rgb(70, 140, 205)),
 			ball("PersonalToyBall", x + 0.9, 2.3, z + 0.8, 1.2, rgb(225, 70, 60)),
 		}
 	elseif id == "victor" then
 		return {
-			bx("PersonalTrophyPlinth", x, x + 1.4, 0.2, 2.2, z, z + 1.4, rgb(235, 230, 225), "Marble"),
+			bx("PersonalTrophyPlinth", x, x + 1.4, 0.2, 2.2, z, z + 1.4, rgb(235, 230, 225)),
 			ball("PersonalCrystal", x + 0.7, 2.9, z + 0.7, 1.4, rgb(160, 230, 255), "Glass"),
 		}
 	elseif id == "maple_linda" then
 		return {
-			bx("PersonalSewingBox", x, x + 2.2, 0.2, 1.6, z, z + 1.4, rgb(200, 110, 130), "Wood"),
-			ball("PersonalPinCushion", x + 1.1, 2.1, z + 0.7, 1.0, rgb(215, 60, 60), "Fabric"),
+			bx("PersonalSewingBox", x, x + 2.2, 0.2, 1.6, z, z + 1.4, rgb(200, 110, 130)),
+			ball("PersonalPinCushion", x + 1.1, 2.1, z + 0.7, 1.0, rgb(215, 60, 60)),
 		}
 	elseif id == "maple_bob" then
 		return {
@@ -624,7 +625,7 @@ local function personal(id: string, x: number, z: number, B: number): { Box }
 		}
 	elseif id == "maple_gus" then
 		return {
-			bx("PersonalGrandfatherClock", x, x + 1.6, 0.2, 6.6, z, z + 1.2, rgb(110, 66, 36), "Wood"),
+			bx("PersonalGrandfatherClock", x, x + 1.6, 0.2, 6.6, z, z + 1.2, rgb(110, 66, 36)),
 			rod("PersonalClockFace", "z", z - 0.08, z, 5.5, x + 0.8, 1.2, WHITE),
 		}
 	elseif id == "maple_hector" then
@@ -643,10 +644,9 @@ local function personal(id: string, x: number, z: number, B: number): { Box }
 			post("PersonalRecord", x + 1.0, z + 0.9, 2.8, 2.95, 1.6, rgb(230, 60, 180)),
 		}
 	elseif id == "neon_coral" then
-		return {
-			bx("PersonalSurfboard", x, x + 1.6, 0.2, 4.8, z, z + 0.3, rgb(245, 205, 70)),
-			rod("PersonalSurfTip", "z", z, z + 0.3, 5.6, x + 0.8, 1.6, rgb(245, 205, 70)),
-		}
+		local nose = bx("PersonalSurfTip", x + 0.65, x + 0.95, 4.4, 5.8, z - 0.65, z + 0.95, rgb(230, 90, 70))
+		nose.shape, nose.ry = "Wedge", 90
+		return { bx("PersonalSurfboard", x, x + 1.6, 0.2, 4.4, z, z + 0.3, rgb(245, 205, 70)), nose }
 	elseif id == "neon_marco" then
 		return {
 			bx("PersonalFreezer", x, x + 3, 0.2, 2.6, z, z + 1.8, WHITE, "Metal"),
@@ -659,12 +659,12 @@ local function personal(id: string, x: number, z: number, B: number): { Box }
 		}
 	elseif id == "neon_ray" then
 		return {
-			post("PersonalPerch", x + 0.6, z + 0.6, 0.2, 3.8, 0.35, rgb(120, 80, 50), "Wood"),
+			post("PersonalPerch", x + 0.6, z + 0.6, 0.2, 3.8, 0.35, rgb(120, 80, 50)),
 			ball("PersonalParrot", x + 0.6, 4.35, z + 0.6, 1.1, rgb(60, 185, 90)),
 		}
 	elseif id == "gold_baron" then
 		return {
-			bx("PersonalPlinth", x, x + 1.8, 0.2, 2.6, z, z + 1.8, rgb(235, 230, 225), "Marble"),
+			bx("PersonalPlinth", x, x + 1.8, 0.2, 2.6, z, z + 1.8, rgb(235, 230, 225)),
 			ball("PersonalUrn", x + 0.9, 3.4, z + 0.9, 1.6, rgb(60, 90, 160), "Glass"),
 		}
 	elseif id == "gold_ophelia" then
@@ -684,13 +684,13 @@ local function personal(id: string, x: number, z: number, B: number): { Box }
 		}
 	elseif id == "gold_mortimer" then
 		return {
-			post("PersonalOrbStand", x + 0.9, z + 0.9, 0.2, 2.4, 1.2, rgb(110, 70, 40), "Wood"),
+			post("PersonalOrbStand", x + 0.9, z + 0.9, 0.2, 2.4, 1.2, rgb(110, 70, 40)),
 			ball("PersonalCrystalBall", x + 0.9, 3.2, z + 0.9, 1.6, rgb(190, 150, 255), "Neon"),
 		}
 	elseif id == "door1" then
-		return { post("PersonalMudTrophy", x + 0.6, z + 0.6, 0.2, 1.6, 1.2, rgb(115, 82, 50), "Ground") }
+		return { post("PersonalMudTrophy", x + 0.6, z + 0.6, 0.2, 1.6, 1.2, rgb(115, 82, 50)) }
 	elseif id == "door2" then
-		return { rod("PersonalPillowHeap", "x", x, x + 3, 0.85, z + 0.65, 1.3, rgb(95, 125, 200), "Fabric") }
+		return { rod("PersonalPillowHeap", "x", x, x + 3, 0.85, z + 0.65, 1.3, rgb(95, 125, 200)) }
 	elseif id == "door3" then
 		return { post("PersonalPeriscope", x + 0.4, z + 0.4, 0.2, 5.4, 0.7, rgb(60, 70, 60), "Metal") }
 	elseif id == "maple_karl" then
@@ -744,8 +744,52 @@ local function fits(clear: Clearance, placed: { Box }, boxes: { Box }): boolean
 	return true
 end
 
+-- Slides a piece until it touches a wall: the back wall first (right-hand end first), then the
+-- right wall (from the back), then the left.
+local function againstWall(clear: Clearance, placed: { Box }, step: Step): { Box }?
+	local t = Rooms.PANEL
+	local L, R, F, B = clear.L + t, clear.R - t, clear.F + t, clear.B - t
+	local x0: number, x1: number, z0: number, z1: number = math.huge, -math.huge, math.huge, -math.huge
+	for _, box in step.make(0, 0) do
+		local a, b, _, _, c, d = Rooms.bounds(box)
+		x0, x1, z0, z1 = math.min(x0, a), math.max(x1, b), math.min(z0, c), math.max(z1, d)
+	end
+	-- How far the piece has to slide to touch each wall.
+	local toRight: number = R - (x1 :: number)
+	local toLeft: number = L - (x0 :: number)
+	local toBack: number = B - (z1 :: number)
+	local function try(dx: number, dz: number): { Box }?
+		local boxes = step.make(0, 0)
+		for _, box in boxes do
+			box.x0 += dx
+			box.x1 += dx
+			box.z0 += dz
+			box.z1 += dz
+		end
+		return if fits(clear, placed, boxes) then boxes else nil
+	end
+	for i = 0, math.floor(R - L) do
+		local found = try(toRight - i, toBack)
+		if found then
+			return found
+		end
+	end
+	for _, dx in { toRight, toLeft } do
+		for i = 0, math.floor(B - F) do
+			local found = try(dx, toBack - i)
+			if found then
+				return found
+			end
+		end
+	end
+	return nil
+end
+
 -- Tries spots nearest to the piece's target, closest first. "x" moves only along x, "z" only along z.
 local function search(clear: Clearance, placed: { Box }, step: Step): { Box }?
+	if step.mode == "wall" then
+		return againstWall(clear, placed, step)
+	end
 	if step.mode == "on sofa" then
 		for _, seat in placed do
 			if seat.name == "SofaSeat" then
@@ -806,7 +850,7 @@ local function stepsFor(clear: Clearance, P: Palette, h: number, id: string, ref
 		end)
 	end
 	local function own()
-		add("xz", if refuser then 4 else R - 6, F + 4 + h % 3, function(x, z)
+		add("wall", 0, 0, function(x, z)
 			local things = personal(id, x, z, B)
 			if refuser or THEMES[id] == "kitchen" then
 				return { things[1] }
@@ -822,7 +866,7 @@ local function stepsFor(clear: Clearance, P: Palette, h: number, id: string, ref
 	-- A cushion on the sofa's seat, against its back (the sofa may have moved, so look for it).
 	local function cushions()
 		table.insert(list, { mode = "on sofa", tx = 0, tz = 0, make = function(_, z)
-			return { bx("SofaCushion", L + 0.8, L + 1.4, 1.5, 2.9, z, z + 1.8, P.accent, "Fabric") }
+			return { bx("SofaCushion", L + 0.8, L + 1.4, 1.5, 2.9, z, z + 1.8, P.accent) }
 		end })
 	end
 	local function plantAt(x: number, z: number)

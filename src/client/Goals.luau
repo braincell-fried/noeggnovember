@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Cities = require(Shared:WaitForChild("Cities"))
+local Clients = require(Shared:WaitForChild("Clients"))
 local Missions = require(Shared:WaitForChild("Missions"))
 local Progress = require(Shared:WaitForChild("Progress"))
 local SaveTypes = require(Shared:WaitForChild("SaveTypes"))
@@ -86,6 +87,22 @@ function Goals.active(data: SaveData, cityId: string): { Mission }
 	end
 	table.move(later, 1, #later, #list + 1, list)
 	return list
+end
+
+-- The countdown for an open phone call, or nil if there is nothing to show.
+function Goals.call(kind: any, clientId: any, giver: any, seconds: number, cityId: string): string?
+	local lot = if type(clientId) == "string" then Clients.byId[clientId] else nil
+	if not lot then
+		return nil
+	end
+	local where = if lot.city ~= cityId then " in " .. Goals.cityName(lot.city) else ""
+	if kind == "visit" then
+		return string.format("%s is waiting%s: %s left", lot.name, where, Goals.time(seconds))
+	elseif kind == "wish" and lot.item then
+		local who = if type(giver) == "string" then giver else "Lucky"
+		return string.format("%s wants the %s%s: %s left", who, lot.item.name, where, Goals.time(seconds))
+	end
+	return nil
 end
 
 -- The line under the screen's top edge during free play.
