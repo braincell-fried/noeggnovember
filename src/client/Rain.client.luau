@@ -9,6 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Region = require(Shared:WaitForChild("Region"))
+local RegionGround = require(Shared:WaitForChild("RegionGround"))
 
 local player = Players.LocalPlayer
 
@@ -18,7 +21,10 @@ local RIPPLES_TOUCH = 50
 local RIPPLES_OTHER = 120
 local CLOUD_HEIGHT = 22 -- above the camera
 local AHEAD = 10 -- more rain in front of the player than behind
-local GROUND_Y = 0.28 -- just above road and pavement
+local ABOVE = 0.2 -- the ripples lie just above what feet stand on
+local SLOPE_REACH = 10 -- studs each way, to tilt them with a hill
+local STREET_RANGE = 320 -- streets this near the camera are made wet
+local ROAD_GROUP = 128 -- studs per group of road parts (see RoadBuilder)
 local ROOF_REACH = 60
 local CHECK_SECONDS = 0.2
 local FADE_IN = 6 -- seconds for the rain to start or stop
@@ -83,50 +89,66 @@ ripples.Parent = puddle
 
 -- Wet streets -------------------------------------------------------------------------
 
-type Dry = { color: Color3, reflectance: number }
+type Dry = { color: Color3, reflectance: number, wet: number }
 
-local dry: { [BasePart]: Dry } = {}
+-- What each street looked like dry. Kept even while a street is streamed out, so that it is
+-- never taken for dry when it comes back wet.
+local dry: { [BasePart]: Dry } = setmetatable({}, { __mode = "k" }) :: any
 
-local function streets(): { BasePart }
-	local found: { BasePart } = {}
-	local world = Workspace:FindFirstChild("World")
-	if world then
-		for _, city in world:GetChildren() do
-			local street = city:FindFirstChild("Street")
-			if street and street:IsA("BasePart") then
-				table.insert(found, street)
-			end
-		end
+local function paint(street: BasePart, was: Dry, wet: number)
+	if was.wet == wet then
+		return
 	end
-	return found
+	was.wet = wet
+	street.Color = if wet > 0 then was.color:Lerp(Color3.new(0, 0, 0), DARKEN * wet) else was.color
+	street.Reflectance = was.reflectance + SHINE * wet
 end
 
--- `wet` 0 puts every street back exactly as it was.
-local function paintStreets(wet: number)
+-- Wets the streets round `eye`. `wet` 0 puts every street back exactly as it was.
+local function paintStreets(wet: number, eye: Vector3)
 	if wet <= 0 then
 		for street, was in dry do
-			street.Color = was.color
-			street.Reflectance = was.reflectance
+			paint(street, was, 0)
 		end
 		table.clear(dry)
 		return
 	end
-	-- forget streets that have streamed out
-	for street in dry do
-		if not street.Parent then
-			dry[street] = nil
+	local world = Workspace:FindFirstChild("World")
+	local roads = world and world:FindFirstChild("Roads")
+	if not roads then
+		return
+	end
+	for cx = math.floor((eye.X - STREET_RANGE) / ROAD_GROUP), math.floor((eye.X + STREET_RANGE) / ROAD_GROUP) do
+		for cz = math.floor((eye.Z - STREET_RANGE) / ROAD_GROUP), math.floor((eye.Z + STREET_RANGE) / ROAD_GROUP) do
+			local group = roads:FindFirstChild("R" .. cx .. "_" .. cz)
+			if group then
+				for _, street in group:GetChildren() do
+					if street.Name == "Street" and street:IsA("BasePart") then
+						local was = dry[street]
+						if not was then
+							was = { color = street.Color, reflectance = street.Reflectance or 0, wet = 0 } -- "or 0": the test mock
+							dry[street] = was
+						end
+						paint(street, was :: Dry, wet)
+					end
+				end
+			end
 		end
 	end
-	for _, street in streets() do
-		local was = dry[street]
-		if not was then
-			was = { color = street.Color, reflectance = street.Reflectance or 0 } -- "or 0": the test mock
-			dry[street] = was
-		end
-		local before = was :: Dry
-		street.Color = before.color:Lerp(Color3.new(0, 0, 0), DARKEN * wet)
-		street.Reflectance = before.reflectance + SHINE * wet
+end
+
+-- The ripple plate, lying on whatever is under it: road, bridge, hill or water.
+local function onGround(x: number, z: number): CFrame
+	local function top(px: number, pz: number): number
+		return math.max(RegionGround.standing(px, pz), Region.WATER_Y)
 	end
+	-- the two slopes, never more than a steep hill
+	local function slope(rise: number): number
+		return math.atan(math.clamp(rise / (2 * SLOPE_REACH), -0.3, 0.3)) or 0
+	end
+	local tiltX = slope(top(x, z + SLOPE_REACH) - top(x, z - SLOPE_REACH))
+	local tiltZ = slope(top(x + SLOPE_REACH, z) - top(x - SLOPE_REACH, z))
+	return CFrame.new(x, top(x, z) + ABOVE, z) * CFrame.Angles(-tiltX, 0, tiltZ)
 end
 
 -- Running -----------------------------------------------------------------------------
@@ -179,7 +201,7 @@ local function step(dt: number)
 		sheltered = underRoof(eye)
 		-- streets change a little at a time, a few times a second is plenty
 		if wet ~= painted or wet > 0 then
-			paintStreets(wet)
+			paintStreets(math.floor(wet * 50 + 0.5) / 50, eye)
 			painted = wet
 		end
 	end
@@ -189,7 +211,7 @@ local function step(dt: number)
 		local look = camera.CFrame.LookVector
 		local forward = Vector3.new(look.X, 0, look.Z) * AHEAD
 		cloud.CFrame = CFrame.new(eye + forward + Vector3.new(0, CLOUD_HEIGHT, 0))
-		puddle.CFrame = CFrame.new(eye.X + forward.X, GROUND_Y, eye.Z + forward.Z)
+		puddle.CFrame = onGround(eye.X + forward.X, eye.Z + forward.Z)
 		drops.Rate = rain * (if touch() then DROPS_TOUCH else DROPS_OTHER)
 		ripples.Rate = rain * (if touch() then RIPPLES_TOUCH else RIPPLES_OTHER)
 	end
@@ -208,4 +230,6 @@ local function step(dt: number)
 end
 
 folder.Parent = Workspace
+-- the ground's grid is worked out on first use: do that now, not at the first drop
+task.defer(RegionGround.standing, Region.bounds.minX, Region.bounds.minZ)
 RunService.Heartbeat:Connect(step)

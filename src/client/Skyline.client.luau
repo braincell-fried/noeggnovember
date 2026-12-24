@@ -43,15 +43,10 @@ local function block(city: string, size: Vector3, cframe: CFrame, color: Color3)
 	table.insert(blocks, part)
 end
 
--- A box in the local space of something standing at (x, y, z), turned by yaw.
-local function local_(x: number, y: number, z: number, yaw: number, lx: number, ly: number): CFrame
-	return CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0) * CFrame.new(lx, ly, 0)
-end
-
 ----------------------------------------------------------------------- towers
 
 local tall = table.clone(CityPlan.towers)
-table.sort(tall, function(a, b)
+table.sort(tall, function(a: CityPlan.Building, b: CityPlan.Building)
 	return a.h > b.h
 end)
 
@@ -102,32 +97,39 @@ for _, tower in chosen do
 		w, d = w * 0.9, d * 0.45
 	end
 	local list = if tower.city == "goldcrest" then GOLD else NEON
-	block(
-		tower.city,
-		Vector3.new(w, h, d),
-		local_(tower.x, tower.y, tower.z, tower.yaw, lx, h / 2),
-		list[tower.seed % #list + 1]
-	)
+	local stand = CFrame.new(tower.x, tower.y, tower.z) * CFrame.Angles(0, tower.yaw, 0) * CFrame.new(lx, h / 2, 0)
+	block(tower.city, Vector3.new(w, h, d), stand, list[tower.seed % #list + 1])
 end
 
 ----------------------------------------------------------------------- landmarks
 
-local HEIGHT: { [string]: number } = { mall = 18, hall = 22, factory = 18 }
-local TINT: { [string]: Color3 } = { mall = rgb(206, 190, 200), hall = rgb(230, 222, 200), factory = rgb(150, 100, 86) }
+-- A box given by its sides in the landmark's own space, a little inside the real walls
+-- (see Malls, LandmarksCivic and LandmarksWorks).
+local function solid(mark: CityPlan.Landmark, x0: number, x1: number, h: number, z0: number, z1: number, color: Color3)
+	local p = mark.pose
+	local cframe = CFrame.new(p.x, p.y, p.z) * CFrame.Angles(0, p.yaw, 0) * CFrame.new((x0 + x1) / 2, h / 2, (z0 + z1) / 2)
+	block(Region.cityAt(p.x, p.z) or "", Vector3.new(x1 - x0, h, z1 - z0), cframe, color)
+end
 
 for _, mark in CityPlan.landmarks do
 	local p = mark.pose
-	local city = Region.cityAt(p.x, p.z) or ""
-	local h = HEIGHT[mark.kind]
-	if h then
-		block(city, Vector3.new(mark.w - 10, h, mark.d - 10), local_(p.x, p.y, p.z, p.yaw, 0, h / 2), TINT[mark.kind])
+	if mark.kind == "mall" then
+		solid(mark, 2 - mark.w / 2, mark.w / 2 - 2, 23, -20, 35, rgb(206, 190, 200))
+	elseif mark.kind == "hall" then
+		solid(mark, -19.5, 19.5, 23.5, -3, 19, rgb(230, 222, 200))
+	elseif mark.kind == "factory" then
+		solid(mark, -67, 19, 21.5, -5, 31, rgb(150, 100, 86))
+		solid(mark, 59.5, 64.5, 57, 23.5, 28.5, rgb(140, 84, 72)) -- the two chimneys
+		solid(mark, 25.5, 28.5, 39, 28.5, 31.5, rgb(140, 84, 72))
 	elseif mark.kind == "wheel" then
-		-- A ring of ten beams, facing the same way as the wheel.
-		local radius, middle = 28, 33
+		-- A ring of ten beams where the big wheel's rims are (see LandmarksHarbour).
+		local radius, middle = 26, 32
 		for i = 0, 9 do
 			local a = i / 10 * math.pi * 2
-			local spot = local_(p.x, p.y, p.z, p.yaw, math.cos(a) * radius, middle + math.sin(a) * radius)
-			block(city, Vector3.new(1.5, radius * 0.64, 1.5), spot * CFrame.Angles(0, 0, a), rgb(236, 236, 244))
+			local hub = CFrame.new(p.x, p.y, p.z) * CFrame.Angles(0, p.yaw, 0)
+			local spot = hub * CFrame.new(math.cos(a) * radius, middle + math.sin(a) * radius, 0)
+			local size = Vector3.new(0.8, radius * 0.6, 0.8)
+			block(Region.cityAt(p.x, p.z) or "", size, spot * CFrame.Angles(0, 0, a), rgb(236, 236, 244))
 		end
 	end
 end

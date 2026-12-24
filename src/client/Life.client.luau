@@ -1,6 +1,6 @@
 --!strict
 -- Small moving things, only on this player's screen: dust, petals, sparks or leaves drifting
--- around the camera, and fish in the sea and the fountains. Every part is made once and
+-- around the camera, and fish in the river, the lake, the sea, the ponds and the fountains. Every part is made once and
 -- reused, and one Heartbeat connection moves them all.
 
 local GuiService = game:GetService("GuiService")
@@ -13,6 +13,8 @@ local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Mood = require(Shared:WaitForChild("Mood"))
+local Region = require(Shared:WaitForChild("Region"))
+local TownRoutes = require(Shared:WaitForChild("TownRoutes"))
 
 local AIR_TOUCH = 8
 local AIR_OTHER = 18
@@ -170,24 +172,75 @@ for index = 1, if touch() then FISH_TOUCH else FISH_OTHER do
 	})
 end
 
--- Where fish may swim in one city: nowhere until the river, lake and sea have their loops.
-local function loopsOf(_city: string): { Loop }
-	return {}
+-- Circles in the river, the lake and the sea, a little under the surface.
+local waterLoops: { Loop } = {}
+for index, spot in TownRoutes.fishLoops() do
+	table.insert(waterLoops, {
+		centre = Vector3.new(spot.x, Region.WATER_Y - 0.6, spot.z),
+		radius = spot.radius,
+		speed = (2 + index % 3 * 0.5) * (if index % 2 == 0 then 1 else -1),
+		size = 1.7,
+		phase = index * 2.4,
+	})
 end
 
-local cityLoops: { Loop } = {}
-local loopsCity = ""
+-- Ponds and fountains are found in the landmarks that have arrived on this device.
+type Seen = { children: number, loops: { Loop } }
+local ponds: { [Instance]: Seen } = {}
+
+local function loopsIn(landmark: Instance): { Loop }
+	local found: { Loop } = {}
+	for _, part in landmark:GetDescendants() do
+		if part:IsA("Part") and (part.Name == "Pond" or part.Name == "Water") and part.Shape == Enum.PartType.Cylinder then
+			-- a standing drum: its length is up and down
+			local at, across = part.Position, part.Size.Y
+			local top = at.Y + part.Size.X / 2
+			local y = if part.Transparency > 0.1 then top - 0.25 else top + 0.02
+			for k = 0, 2 do
+				table.insert(found, {
+					centre = Vector3.new(at.X, y, at.Z),
+					radius = across * (0.24 + 0.07 * k),
+					speed = if k == 1 then -1.1 else 1.3,
+					size = 0.8,
+					phase = k * 2.1 + at.X,
+				})
+			end
+		end
+	end
+	return found
+end
+
+local function pondLoops(): { Loop }
+	local all: { Loop } = {}
+	local world = Workspace:FindFirstChild("World")
+	local folder = world and world:FindFirstChild("Landmarks")
+	if folder then
+		for _, landmark in folder:GetChildren() do
+			local kind = landmark:GetAttribute("Kind")
+			if kind == "park" or kind == "mall" or kind == "square" then
+				local seen = ponds[landmark]
+				local children = #landmark:GetChildren()
+				if not seen or seen.children ~= children then
+					seen = { children = children, loops = loopsIn(landmark) }
+					ponds[landmark] = seen
+				end
+				for _, loop in (seen :: Seen).loops do
+					table.insert(all, loop)
+				end
+			end
+		end
+	end
+	return all
+end
 
 -- Gives the fish to the loops nearest the camera; the rest are put away.
-local function assignFish(city: string, eye: Vector3)
-	if city ~= loopsCity then
-		loopsCity = city
-		cityLoops = loopsOf(city)
-	end
+local function assignFish(eye: Vector3)
 	local near: { Loop } = {}
-	for _, loop in cityLoops do
-		if (loop.centre - eye).Magnitude <= FISH_RANGE then
-			table.insert(near, loop)
+	for _, list in { waterLoops, pondLoops() } do
+		for _, loop in list do
+			if (loop.centre - eye).Magnitude <= FISH_RANGE then
+				table.insert(near, loop)
+			end
 		end
 	end
 	table.sort(near, function(a: Loop, b: Loop)
@@ -260,7 +313,7 @@ local function step(dt: number)
 		nextCheck = CHECK_SECONDS
 		local city = player:GetAttribute("City")
 		local id = if type(city) == "string" then city else ""
-		assignFish(id, eye)
+		assignFish(eye)
 		local mood = Mood[id]
 		if mood and mood.air ~= airKind then
 			dressAir(mood.air, eye)

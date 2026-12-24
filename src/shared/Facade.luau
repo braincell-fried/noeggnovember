@@ -288,7 +288,7 @@ function Facade.build(style: Style, spec: Spec): { Box }
 end
 
 -- The side walls --------------------------------------------------------------------
--- CityDecor already puts one window in the middle of the left-hand wall. The right-hand wall
+-- HouseFronts already puts one window in the middle of the left-hand wall. The right-hand wall
 -- faces the car, so there everything stays behind the real window (z over 24) or lies flat.
 
 -- A box on a side wall, sticking out from `from` to `to` studs (negative is inside the wall).

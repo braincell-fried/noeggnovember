@@ -473,9 +473,12 @@ function WorldBuilder.build(): World
 		end
 		for _, city in Cities.list do
 			if city.id ~= home then
-				buildCity(world, city.id, function()
+				local ok, why = pcall(buildCity, world, city.id, function()
 					task.wait()
 				end)
+				if not ok then
+					warn(string.format("[World] %s failed: %s", city.name, tostring(why)))
+				end
 			end
 		end
 	end)
