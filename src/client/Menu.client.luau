@@ -1,6 +1,6 @@
 --!strict
 -- The phone menu: a round button (key M, gamepad D-pad up) that opens the company's
--- missions, upgrades, business, farm, gifts, style and travel pages. It only draws what
+-- missions, map, upgrades, business, farm, gifts, style and travel pages. It only draws what
 -- the server last sent and asks the server to do things; the server decides.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -13,6 +13,7 @@ local Goals = require(script.Parent.Goals)
 local HudLayout = require(script.Parent.HudLayout)
 local JobView = require(script.Parent.JobView)
 local MenuFrame = require(script.Parent.MenuFrame)
+local MenuMap = require(script.Parent.MenuMap)
 local MenuReady = require(script.Parent.MenuReady)
 local SaveStore = require(script.Parent.SaveStore)
 local UiKit = require(script.Parent.UiKit)
@@ -35,6 +36,7 @@ type Tab = { name: string, render: (context: UiKit.Context) -> () }
 
 local TABS: { Tab } = {
 	{ name = "Missions", render = require(script.Parent.MenuMissions) },
+	{ name = "Map", render = MenuMap.render },
 	{ name = "Upgrades", render = require(script.Parent.MenuUpgrades) },
 	{ name = "Business", render = require(script.Parent.MenuBusiness) },
 	{ name = "Farm", render = require(script.Parent.MenuFarm) },
@@ -112,6 +114,8 @@ function draw()
 
 	table.clear(tickers)
 	order = 0
+	MenuMap.detach() -- the map is built once and kept, not destroyed with the page
+	page.ScrollingEnabled = true
 	for _, child in page:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -197,9 +201,10 @@ local function applyLayout()
 	panel.Position = UDim2.fromOffset(layout.menu.x, layout.menu.y)
 	panel.Size = UDim2.fromOffset(layout.menu.w, layout.menu.h)
 	-- Tabs share the row, but never get too narrow to read; then the row scrolls.
-	local tabWidth = math.max(78, math.floor((layout.menu.w - 62 - 4 * (#TABS - 1)) / #TABS))
+	local tabWidth = HudLayout.tabWidth(layout.menu.w, #TABS)
 	for _, button in tabButtons do
 		button.Size = UDim2.fromOffset(tabWidth, 44)
+		button.TextSize = if tabWidth < 76 then 12 else 13
 	end
 	local preferred = UserInputService.PreferredInput
 	phoneButton.Text = if preferred == Enum.PreferredInput.KeyboardAndMouse
@@ -232,6 +237,7 @@ local function close()
 	end
 	open = false
 	table.clear(tickers)
+	MenuMap.close()
 	ContextActionService:UnbindAction(CLOSE_ACTION)
 	ContextActionService:UnbindAction(TAB_ACTION)
 	if toolConnection then
@@ -371,7 +377,10 @@ for _, name in { "Active", "Kit" } do
 	jobState:GetAttributeChangedSignal(name):Connect(applyLayout)
 end
 JobView.onCityChanged(applyLayout)
-gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	applyLayout()
+	queueDraw() -- the map is drawn to the size of the screen
+end)
 
 applyLayout()
 updateDot()

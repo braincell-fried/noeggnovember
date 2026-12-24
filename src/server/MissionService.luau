@@ -21,6 +21,7 @@ local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
 local MissionLog = require(ReplicatedStorage.Shared.MissionLog)
 local Missions = require(ReplicatedStorage.Shared.Missions)
+local RegionLots = require(ReplicatedStorage.Shared.RegionLots)
 local SaveTypes = require(ReplicatedStorage.Shared.SaveTypes)
 
 local GameState = ReplicatedStorage:WaitForChild("GameState")
@@ -279,11 +280,16 @@ end
 
 -- Setup -----------------------------------------------------------------------
 
-local function addCityGiver(city: Cities.City, data: Cities.Giver, track: Track)
-	local position = city.origin + Vector3.new(data.x, 0, data.z)
-	local npc = Npc.new(data.name, position, data.look)
+local function addCityGiver(city: Cities.City, data: Cities.Giver, side: "honest" | "shady")
+	local track: Track = if side == "honest" then "craft" else "street"
+	local pose = RegionLots.giver(city.id, side)
+	if not pose then
+		return
+	end
+	local frame = WorldBuilder.frameOf(pose)
+	local npc = Npc.new(data.name, frame.Position, data.look)
 	npc.model.Name = string.format("Giver_%s_%s", city.id, track)
-	npc:face(Vector3.new(position.X, 0, city.origin.Z))
+	npc:face(frame:PointToWorldSpace(Vector3.new(0, 0, -10))) -- the street
 	local giver: Giver = {
 		name = data.name,
 		city = city.id,
@@ -295,7 +301,7 @@ local function addCityGiver(city: Cities.City, data: Cities.Giver, track: Track)
 	}
 	PlayerUtil.onPrompt(PlayerUtil.makePrompt(npc.root, "Talk", data.name, 0), function(player)
 		if PlayerUtil.cityOf(player) ~= city.id then
-			return -- walked in without a van; Travel is about to take them back
+			return -- only just walked in; Travel notices within a second
 		end
 		talk(player, giver)
 	end)
@@ -308,14 +314,15 @@ function MissionService.start(newWorld: WorldBuilder.World)
 	started = true
 	world = newWorld
 
-	for _, city in Cities.list do
+	WorldBuilder.onCityReady(function(cityId)
+		local city = Cities.byId[cityId]
 		if city.honest then
-			addCityGiver(city, city.honest, "craft")
+			addCityGiver(city, city.honest, "honest")
 		end
 		if city.shady then
-			addCityGiver(city, city.shady, "street")
+			addCityGiver(city, city.shady, "shady")
 		end
-	end
+	end)
 
 	local rosaDoor = world.lots.rosa.doorstep
 	rosa = {

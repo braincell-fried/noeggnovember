@@ -107,9 +107,9 @@ end
 
 -- A number per road, different from every road it touches.
 local function layers(): { [Region.Road]: number }
-	local order = table.clone(Region.roads)
-	local rank = { street = 1, main = 2, ring = 3 }
-	table.sort(order, function(a, b)
+	local order: { Region.Road } = table.clone(Region.roads)
+	local rank: { [string]: number } = { street = 1, main = 2, ring = 3 }
+	table.sort(order, function(a: Region.Road, b: Region.Road): boolean
 		if rank[a.kind] ~= rank[b.kind] then
 			return rank[a.kind] < rank[b.kind]
 		end
@@ -412,6 +412,8 @@ end
 
 local started = false
 
+type Job = { far: number, run: () -> () } -- a piece of work waiting for its turn
+
 -- Builds the roads around `near` and in Rustwood before returning, then the rest in slices.
 function RoadBuilder.build(parent: Instance, near: Vector3)
 	if started then
@@ -429,13 +431,13 @@ function RoadBuilder.build(parent: Instance, near: Vector3)
 	local layer = layers()
 
 	local first: { () -> () } = {}
-	local later: { { any } } = {}
+	local later: { Job } = {}
 	local function job(x: number, z: number, run: () -> ())
 		local far = math.sqrt((x - near.X) ^ 2 + (z - near.Z) ^ 2)
 		if far < NEAR + LONGEST or Region.cityAt(x, z) == "rustwood" then
 			table.insert(first, run)
 		else
-			table.insert(later, { far, run })
+			table.insert(later, { far = far, run = run })
 		end
 	end
 	for _, road in Region.roads do
@@ -465,8 +467,8 @@ function RoadBuilder.build(parent: Instance, near: Vector3)
 	for _, run in first do
 		run()
 	end
-	table.sort(later, function(a, b)
-		return a[1] < b[1]
+	table.sort(later, function(a: Job, b: Job): boolean
+		return a.far < b.far
 	end)
 	task.spawn(function()
 		task.wait()
@@ -476,7 +478,7 @@ function RoadBuilder.build(parent: Instance, near: Vector3)
 				task.wait()
 				slice = os.clock()
 			end
-			entry[2]()
+			entry.run()
 		end
 	end)
 end

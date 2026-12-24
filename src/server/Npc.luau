@@ -9,6 +9,8 @@ local Workspace = game:GetService("Workspace")
 
 local PersonRig = require(ReplicatedStorage.Shared.PersonRig)
 local PersonShape = require(ReplicatedStorage.Shared.PersonShape)
+local Region = require(ReplicatedStorage.Shared.Region)
+local RegionGround = require(ReplicatedStorage.Shared.RegionGround)
 
 export type Look = {
 	shirt: Color3,
@@ -33,6 +35,7 @@ type Data = {
 }
 
 local ROOT_HEIGHT = 3 -- root centre above the feet
+local WADE = Region.WATER_Y - 2.5 -- in deep water they keep their head up
 
 local Npc = {}
 Npc.__index = Npc
@@ -41,6 +44,11 @@ export type Npc = typeof(setmetatable({} :: Data, Npc))
 
 -- The people who are walking.
 local active: { [Npc]: boolean } = {}
+
+-- Puts a position on whatever feet stand on there: road, pavement, garden or slope.
+local function onGround(at: Vector3): Vector3
+	return Vector3.new(at.X, math.max(RegionGround.standing(at.X, at.Z), WADE), at.Z)
+end
 
 local function rootPlace(self: Npc): CFrame
 	local centre = self.position + Vector3.new(0, ROOT_HEIGHT, 0)
@@ -68,7 +76,7 @@ local function step(self: Npc, dt: number)
 		local offset = flat - Vector3.new(self.position.X, 0, self.position.Z)
 		local travel = self.speed * dt
 		if offset.Magnitude <= travel then
-			self.position = flat
+			self.position = onGround(flat)
 			self.nextPoint += 1
 			if self.nextPoint > #points then
 				self.points = nil
@@ -80,7 +88,7 @@ local function step(self: Npc, dt: number)
 			end
 		else
 			turnTo(self, offset)
-			self.position += offset.Unit * travel
+			self.position = onGround(self.position + offset.Unit * travel)
 		end
 	end
 	place(self)
@@ -154,7 +162,7 @@ function Npc.new(name: string, position: Vector3, look: Look): Npc
 	local self: Npc = setmetatable({
 		model = model,
 		root = root,
-		position = Vector3.new(position.X, 0, position.Z),
+		position = onGround(position),
 		facing = Vector3.new(0, 0, -1),
 		points = nil :: { Vector3 }?,
 		nextPoint = 1,
@@ -191,9 +199,9 @@ function Npc.walk(self: Npc, points: { Vector3 }, speed: number, onDone: (() -> 
 	active[self] = true
 end
 
--- Jumps straight to a position.
+-- Jumps straight to a position (its height is that of the ground there).
 function Npc.place(self: Npc, position: Vector3)
-	self.position = Vector3.new(position.X, 0, position.Z)
+	self.position = onGround(position)
 	place(self)
 end
 

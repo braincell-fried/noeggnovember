@@ -10,9 +10,8 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Cities = require(Shared:WaitForChild("Cities"))
+local Region = require(Shared:WaitForChild("Region"))
 local CarShapes = require(Shared:WaitForChild("CarShapes"))
 local DayCycle = require(Shared:WaitForChild("DayCycle"))
 local PartKit = require(Shared:WaitForChild("PartKit"))
@@ -27,12 +26,15 @@ local PEOPLE = if TOUCH then 3 else 7
 local BIRDS = if TOUCH then 3 else 6
 
 local CHECK_SECONDS = 0.5
-local HIDE_AT = 200 -- studs from the street
 local UNSEEN = 40 -- nothing appears or fades closer than this to the camera
-local FADE = 20 -- cars fade in and out over this much of each street end
-local ROAD_Y, PAVEMENT_Y = 0.1, 0.22
-local ROAD_HALF = 12
-local CAR_HALF = 3.6
+local FADE = 20 -- cars fade in over their first studs, and out before a road ends
+local LAUNCH_NEAR, LAUNCH_FAR = 70, 190 -- where new cars come from, studs from the camera
+local GONE = 300 -- a car this far off is put away
+local HIDDEN = 200 -- with no road this near, the town is put away
+local LOOK_AHEAD = 45 -- how far down its way a driver watches
+local SAMPLE = 2.5
+local CAR_HALF = 3.6 -- half the width of a car
+local PATIENCE = 6 -- seconds a car waits for another before giving up its place
 
 local random = Random.new(7)
 
@@ -68,34 +70,35 @@ local function newPart(parent: Instance, name: string, size: Vector3, color: Col
 	return part
 end
 
-local function facing(dx: number): CFrame
-	return CFrame.Angles(0, if dx > 0 then -math.pi / 2 else math.pi / 2, 0)
-end
-
 -- Where the town is ----------------------------------------------------------------
 
-local city = "" -- the city being shown, "" = nothing is
-local origin = Vector3.zero
-local lanes: { TownRoutes.Lane } = {}
-local walks: { TownRoutes.Lane } = {}
-local eye = Vector3.zero -- the camera, local to the city
+local CITIES = { "rustwood", "maple", "neon", "goldcrest" }
+
+local showing = false -- is there a road near enough to have any life?
+local place = "country" -- the city the camera is in, or the country between them
+local eye = Vector3.zero -- the camera
 local dark = false
 local busy = 0
-
-local function along(lane: TownRoutes.Lane, s: number): number
-	return if lane.dir > 0 then lane.from + s else lane.to - s
-end
+local hourNow = 7.8
 
 local function fromEye(x: number, z: number): number
 	return math.sqrt((x - eye.X) ^ 2 + (z - eye.Z) ^ 2)
 end
 
--- Things cars and walkers must not run into: players, people on the road and the van.
-type Obstacle = { x: number, z: number, hx: number, hz: number, player: boolean, jumped: boolean }
+local function roll(): number
+	return random:NextNumber()
+end
+
+-- Things cars and walkers must not run into: players, people about and the vans.
+type Obstacle = { x: number, z: number, r: number, player: boolean, jumped: boolean }
 local obstacles: { Obstacle } = {}
 local persons: { Instance } = {}
-local van: BasePart? = nil
+local vans: { BasePart } = {}
 local lastAt: { [Player]: Vector3 } = {}
+
+local function obstacle(x: number, z: number, r: number, player: boolean?, jumped: boolean?)
+	table.insert(obstacles, { x = x, z = z, r = r, player = player == true, jumped = jumped == true })
+end
 
 local function gather()
 	table.clear(obstacles)
@@ -108,25 +111,28 @@ local function gather()
 			lastAt[other] = at
 			-- someone who has just appeared or been moved across the map
 			local jumped = before == nil or (at - before).Magnitude > 10
-			table.insert(obstacles, { x = at.X - origin.X, z = at.Z - origin.Z, hx = 1, hz = 1, player = true, jumped = jumped })
+			obstacle(at.X, at.Z, 1, true, jumped)
 		else
 			lastAt[other] = nil
 		end
 	end
 	for _, model in persons do
 		local root = model:IsA("Model") and model.PrimaryPart
-		if root then
-			local at = root.Position - origin
-			if math.abs(at.Z) < ROAD_HALF + 1 then
-				table.insert(obstacles, { x = at.X, z = at.Z, hx = 1, hz = 1, player = false, jumped = false })
-			end
+		if root and fromEye(root.Position.X, root.Position.Z) < GONE then
+			obstacle(root.Position.X, root.Position.Z, 1)
 		end
 	end
-	local body = van
-	if body and body.Parent then
-		local at = body.Position - origin
-		-- the van lies along the street; its 3.5 stud cab sticks out past the cargo box towards +x
-		table.insert(obstacles, { x = at.X + 1.75, z = at.Z, hx = body.Size.X / 2 + 2.1, hz = body.Size.Z / 2, player = false, jumped = false })
+	for _, body in vans do
+		if body.Parent and fromEye(body.Position.X, body.Position.Z) < GONE then
+			-- the cargo box and the cab that sticks out past its +x end, as a row of circles
+			local at, along = body.Position, body.CFrame.RightVector
+			local half, wide = body.Size.X / 2, body.Size.Z / 2
+			local x = -half + 1
+			while x <= half + 3.5 do
+				obstacle(at.X + along.X * x, at.Z + along.Z * x, wide)
+				x += 2.5
+			end
+		end
 	end
 end
 
@@ -140,11 +146,14 @@ type Car = {
 	offsets: { CFrame },
 	paint: { BasePart },
 	lamps: { BasePart }, -- headlights
-	lane: number,
-	s: number, -- distance driven along the lane
+	route: TownRoutes.Route?, -- the way ahead
+	s: number, -- distance driven along it
 	speed: number,
 	on: boolean, -- driving now
 	see: number, -- transparency now
+	stuck: number, -- seconds spent waiting for another car
+	blocker: Car?, -- the car it is waiting for
+	rest: number, -- seconds before it comes back
 }
 
 local PAINTS: { [string]: { Color3 } } = {
@@ -152,10 +161,17 @@ local PAINTS: { [string]: { Color3 } } = {
 	maple = { Color3.fromRGB(190, 60, 55), Color3.fromRGB(70, 120, 175), Color3.fromRGB(235, 232, 220), Color3.fromRGB(95, 150, 105) },
 	neon = { Color3.fromRGB(255, 80, 170), Color3.fromRGB(50, 210, 230), Color3.fromRGB(255, 205, 60), Color3.fromRGB(150, 90, 240) },
 	goldcrest = { Color3.fromRGB(28, 28, 34), Color3.fromRGB(232, 224, 205), Color3.fromRGB(32, 45, 82), Color3.fromRGB(95, 25, 40) },
+	country = { Color3.fromRGB(200, 70, 55), Color3.fromRGB(70, 110, 165), Color3.fromRGB(225, 220, 205), Color3.fromRGB(230, 175, 60) },
 }
 
-local slots: { Car } = {} -- the cars of the city shown
+local slots: { Car } = {}
 local spare: { [string]: { Car } } = {} -- built cars waiting to be used again
+
+local function lightCar(car: Car)
+	for _, lamp in car.lamps do
+		lamp.Material = if dark then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	end
+end
 
 local function buildCar(kind: CarShapes.Kind): Car
 	local model = Instance.new("Model")
@@ -168,11 +184,14 @@ local function buildCar(kind: CarShapes.Kind): Car
 		offsets = {},
 		paint = {},
 		lamps = {},
-		lane = 1,
+		route = nil,
 		s = 0,
 		speed = 0,
 		on = false,
 		see = 0,
+		stuck = 0,
+		blocker = nil,
+		rest = 0,
 	}
 	for _, piece in CarShapes.lowDetail(kind, TOUCH) do
 		local part = PartKit.make(model, piece, CFrame.identity, Color3.new(1, 1, 1))
@@ -188,12 +207,6 @@ local function buildCar(kind: CarShapes.Kind): Car
 	return car
 end
 
-local function lightCar(car: Car)
-	for _, lamp in car.lamps do
-		lamp.Material = if dark then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	end
-end
-
 local function fade(car: Car, see: number)
 	see = math.floor(see * 10 + 0.5) / 10
 	if car.see ~= see then
@@ -204,142 +217,252 @@ local function fade(car: Car, see: number)
 	end
 end
 
-local function carX(car: Car): number
-	return along(lanes[car.lane], car.s)
+-- The car's middle and nose direction. The middle stays on its way (also round a corner); the
+-- nose points along the line between the two ends of the stretch it covers.
+local function carPose(car: Car): (Vector3, Vector3)
+	local route = car.route :: TownRoutes.Route
+	local half = car.length / 2 - 2
+	local ax, ay, az = TownRoutes.at(route, car.s - half)
+	local bx, by, bz = TownRoutes.at(route, car.s + half)
+	local forward = Vector3.new(bx - ax, by - ay, bz - az)
+	forward = if forward.Magnitude > 0.01 then forward.Unit else Vector3.xAxis
+	local x, _, z = TownRoutes.at(route, car.s)
+	return Vector3.new(x, (ay + by) / 2, z), forward
 end
 
 local function moveCar(car: Car)
-	local lane = lanes[car.lane]
-	local base = CFrame.new(origin + Vector3.new(carX(car), ROAD_Y, lane.z)) * facing(lane.dir)
+	local middle, forward = carPose(car)
+	local base = CFrame.lookAt(middle, middle + forward)
 	for index, part in car.parts do
 		move(part, base * car.offsets[index])
 	end
-	local length = lane.to - lane.from
-	fade(car, 1 - math.clamp(math.min(car.s, length - car.s) / FADE, 0, 1))
+	-- fade in at the start, out before the road ends and far away
+	local route = car.route :: TownRoutes.Route
+	local shown = math.min((car.s - car.length / 2) / FADE, (GONE - fromEye(middle.X, middle.Z)) / 40)
+	if route.done then
+		shown = math.min(shown, (route.points[#route.points].d - car.s - 1) / FADE)
+	end
+	fade(car, 1 - math.clamp(shown, 0, 1))
 end
 
 local function park(car: Car)
 	car.on = false
 	car.speed = 0
 	car.s = 0
+	car.stuck = 0
+	car.blocker = nil
+	car.route = nil
+	car.rest = random:NextNumber(0.3, 1.5)
 	car.model.Parent = nil
 end
 
--- Free road in front of a car at s in a lane: studs from its front to the next thing. Below 0
--- means something is beside or inside it.
-local function gapAhead(car: Car, s: number): number
-	local lane = lanes[car.lane]
-	local x = along(lane, s)
+-- Other cars as circles along their length, so a driver can see them.
+local circles: { [Car]: { Vector3 } } = {}
+local CIRCLE = 3.2
+
+local function outline(car: Car)
+	local middle, forward = carPose(car)
+	local reach = car.length / 2 - 3
+	circles[car] = { middle + forward * reach, middle, middle - forward * reach }
+end
+
+-- Free road in front of a car: studs from its front bumper to the next thing on its way.
+-- Below 0 means something is beside it. Also returns the car in the way, if it is a car.
+local function gapAhead(car: Car): (number, Car?)
+	local route = car.route :: TownRoutes.Route
 	local half = car.length / 2
-	local gap = math.huge
+	local nose = car.s + half
+	local finish = route.points[#route.points].d
+	local middle = carPose(car)
+
+	-- only what is close enough to matter
+	local near: { { x: number, z: number, r: number, other: Car? } } = {}
+	local reach = LOOK_AHEAD + car.length + 6
 	for _, thing in obstacles do
-		local ahead = (thing.x - x) * lane.dir
-		if math.abs(thing.z - lane.z) < CAR_HALF + thing.hz + 0.8 and ahead > -(half + thing.hx) then
-			gap = math.min(gap, ahead - half - thing.hx)
+		if math.abs(thing.x - middle.X) < reach and math.abs(thing.z - middle.Z) < reach then
+			table.insert(near, { x = thing.x, z = thing.z, r = thing.r, other = nil })
 		end
 	end
 	for _, other in slots do
-		if other ~= car and other.on and other.lane == car.lane then
-			local ahead = other.s - s
-			if ahead > 0 then
-				gap = math.min(gap, ahead - half - other.length / 2)
+		if other ~= car and other.on then
+			for _, at in circles[other] do
+				if math.abs(at.X - middle.X) < reach and math.abs(at.Z - middle.Z) < reach then
+					table.insert(near, { x = at.X, z = at.Z, r = CIRCLE, other = other })
+				end
 			end
 		end
 	end
-	return gap
+	if #near == 0 then
+		return math.huge, nil
+	end
+
+	local gap, blocker = math.huge, nil :: Car?
+	local k = 0
+	while k <= LOOK_AHEAD and k < gap do
+		local s = math.min(nose + k, finish)
+		local x, _, z = TownRoutes.at(route, s)
+		local bx, _, bz = TownRoutes.at(route, s - 2)
+		local tx, tz = x - bx, z - bz
+		local length = math.sqrt(tx * tx + tz * tz)
+		if length > 1e-6 then
+			tx, tz = tx / length, tz / length
+			for _, thing in near do
+				local ahead = (thing.x - x) * tx + (thing.z - z) * tz
+				local side = math.abs((thing.x - x) * -tz + (thing.z - z) * tx)
+				-- at the nose, people beside the car count too (never push on); cars only in front
+				local behind = if k > 0 then SAMPLE / 2 else if thing.other then half else car.length + thing.r
+				if side < CAR_HALF + thing.r + 0.5 and ahead <= SAMPLE / 2 and ahead >= -behind then
+					local free = k + ahead - thing.r
+					if free < gap then
+						gap, blocker = free, thing.other
+					end
+				end
+			end
+		end
+		if nose + k >= finish then
+			break
+		end
+		k += SAMPLE
+	end
+	return gap, blocker
 end
 
--- Puts a car on the road at s if there is room and nobody would see it appear.
-local function launch(car: Car, s: number): boolean
-	local lane = lanes[car.lane]
-	local x = along(lane, s)
-	if fromEye(x, lane.z) < UNSEEN + car.length / 2 or gapAhead(car, s) < 6 then
-		return false
+-- Takes a car of the wanted kind for this slot, from the spares if possible.
+local function slotCar(index: number, kind: CarShapes.Kind): Car
+	local car = slots[index]
+	if car and car.kind == kind then
+		return car
 	end
-	for _, other in slots do
-		if other ~= car and other.on and other.lane == car.lane and math.abs(other.s - s) < (other.length + car.length) / 2 + 6 then
-			return false
-		end
-	end
-	car.s = s
-	car.speed = TownRoutes.speed(city)
-	car.on = true
-	car.model.Parent = folder
-	moveCar(car)
-	return true
-end
-
-local function driveCar(car: Car, index: number, dt: number)
-	local lane = lanes[car.lane]
-	local length = lane.to - lane.from
-	if not car.on then
-		-- come in at the start of the street
-		if index <= TownRoutes.count(CARS, busy) then
-			launch(car, 0)
-		end
-		return
-	end
-	-- someone was put down right where this car is: take the car away, not the view
-	for _, thing in obstacles do
-		if thing.jumped and math.abs(thing.x - carX(car)) < car.length / 2 + thing.hx and math.abs(thing.z - lane.z) < CAR_HALF + 0.8 then
-			park(car)
-			return
-		end
-	end
-	local gap = gapAhead(car, car.s)
-	-- with the camera at the far end, wait before the fade instead of vanishing in front of it
-	if car.s <= length - FADE and fromEye(along(lane, length), lane.z) < UNSEEN + FADE then
-		gap = math.min(gap, length - FADE - car.s + 5)
-	end
-	car.speed = TownRoutes.nextSpeed(car.speed, gap, dt, TownRoutes.speed(city))
-	if car.speed <= 0 then
-		return
-	end
-	car.s += car.speed * dt
-	if car.s >= length then
-		park(car)
-		car.lane = 3 - car.lane -- it comes back the other way
-		return
-	end
-	moveCar(car)
-end
-
-local function returnCars()
-	for _, car in slots do
-		park(car)
+	if car then
 		local list = spare[car.kind] or {}
 		spare[car.kind] = list
 		table.insert(list, car)
 	end
-	table.clear(slots)
+	local list = spare[kind]
+	local fresh = (list and table.remove(list)) or buildCar(kind)
+	fresh.rest = if car then car.rest else 0
+	slots[index] = fresh
+	return fresh
 end
 
-local function dressCars()
-	returnCars()
-	local kinds = TownRoutes.kinds(city)
-	local paints = PAINTS[city]
-	for index = 1, CARS do
-		local kind = kinds[(index - 1) % #kinds + 1] :: CarShapes.Kind
-		local list = spare[kind]
-		local car = (list and table.remove(list)) or buildCar(kind)
-		car.lane = (index - 1) % 2 + 1
-		for _, part in car.paint do
-			part.Color = paints[(index - 1) % #paints + 1]
-		end
-		lightCar(car)
-		slots[index] = car
+local nearSpots: { TownRoutes.Spot } = {} -- where cars may come from, renewed with each check
+local mainSpots: { TownRoutes.Spot } = {} -- the ones on the road right by the camera
+
+-- Sends a car out from a spot nobody would see it appear at.
+local function launch(index: number): boolean
+	local from = if #mainSpots > 0 and random:NextNumber() < 0.6 then mainSpots else nearSpots
+	if #from == 0 then
+		return false
 	end
-	-- spread the first ones along the street; the rest drive in from the ends
-	for index = 1, TownRoutes.count(CARS, busy) do
-		local car = slots[index]
-		local length = lanes[car.lane].to - lanes[car.lane].from
-		for try = 0, 11 do
-			local s = length * ((index / (CARS + 1) + try * 0.083) % 1)
-			if s > FADE and s < length - FADE and launch(car, s) then
-				break
+	local spot = from[math.floor(random:NextNumber(0, #from - 0.001)) + 1]
+	local road = spot.road
+	local x, z, dx, dz = Region.at(road, spot.s)
+	if fromEye(x, z) < LAUNCH_NEAR - 20 then
+		return false
+	end
+	-- usually driving towards the camera, so that it is seen passing
+	local towards = if (eye.X - x) * dx + (eye.Z - z) * dz > 0 then 1 else -1
+	local way = if random:NextNumber() < 0.75 then towards else -towards
+
+	local kinds = TownRoutes.kinds(place)
+	local car = slotCar(index, kinds[(index - 1) % #kinds + 1] :: CarShapes.Kind)
+	local route = TownRoutes.route(road, spot.s, way, roll)
+	car.s = car.length / 2 + 1
+	TownRoutes.extend(route, car.s + car.length + LOOK_AHEAD)
+	car.route = route
+	local middle = carPose(car)
+	local clear = fromEye(middle.X, middle.Z) >= UNSEEN + car.length
+		and not (route.done and route.points[#route.points].d < car.length + FADE * 2)
+	for _, other in slots do
+		if clear and other ~= car and other.on then
+			local at = circles[other][2]
+			clear = (at - middle).Magnitude > (other.length + car.length) / 2 + 12
+		end
+	end
+	if not clear or gapAhead(car) < 8 then
+		car.route = nil
+		return false
+	end
+	local paints = PAINTS[place]
+	for _, part in car.paint do
+		part.Color = paints[(index - 1) % #paints + 1]
+	end
+	lightCar(car)
+	car.on = true
+	car.see = -1
+	car.speed = TownRoutes.speed(place, road.kind)
+	car.model.Parent = folder
+	outline(car)
+	moveCar(car)
+	return true
+end
+
+local function driveCar(index: number, dt: number)
+	local car = slots[index]
+	if not car or not car.on then
+		if car then
+			car.rest -= dt
+		end
+		if index <= TownRoutes.count(CARS, busy) and (not car or car.rest <= 0) then
+			if not launch(index) and slots[index] then
+				slots[index].rest = 0.25
 			end
 		end
+		return
 	end
+	local route = car.route :: TownRoutes.Route
+	local middle = carPose(car)
+	-- someone was put down right where this car is: take the car away, not the view
+	for _, thing in obstacles do
+		if thing.jumped and (thing.x - middle.X) ^ 2 + (thing.z - middle.Z) ^ 2 < (car.length / 2 + 1) ^ 2 then
+			park(car)
+			return
+		end
+	end
+	if fromEye(middle.X, middle.Z) > GONE then
+		park(car)
+		return
+	end
+	TownRoutes.extend(route, car.s + car.length + LOOK_AHEAD)
+	local gap, blocker = gapAhead(car)
+	if route.done then
+		local x, _, z = TownRoutes.at(route, math.huge)
+		local finish = route.points[#route.points].d
+		-- with the camera at the end of the road, wait before the fade instead of vanishing
+		if car.s <= finish - FADE and fromEye(x, z) < UNSEEN + FADE then
+			gap = math.min(gap, finish - FADE - car.s + 5)
+		end
+	end
+	local point = route.points[#route.points]
+	for _, p in route.points do
+		if p.d >= car.s then
+			point = p
+			break
+		end
+	end
+	car.speed = TownRoutes.nextSpeed(car.speed, gap, dt, TownRoutes.speed(place, point.road.kind))
+	car.blocker = if car.speed < 0.5 then blocker else nil
+	if car.blocker then
+		car.stuck += dt
+		-- two cars waiting for each other: one goes, quickly
+		if car.stuck > PATIENCE or (car.stuck > 1.5 and (car.blocker :: Car).blocker == car) then
+			park(car)
+			return
+		end
+	else
+		car.stuck = 0
+	end
+	if car.speed <= 0 then
+		return
+	end
+	car.s += car.speed * dt
+	if route.done and car.s >= route.points[#route.points].d - 1 then
+		park(car)
+		return
+	end
+	TownRoutes.trim(route, car.s - car.length)
+	outline(car)
+	moveCar(car)
 end
 
 -- Passers-by ----------------------------------------------------------------------
@@ -347,8 +470,10 @@ end
 type Walker = {
 	rig: PersonRig.Rig,
 	figure: PersonShape.Figure,
-	line: number,
+	road: Region.Road?,
 	s: number,
+	side: number, -- which pavement
+	dir: number,
 	speed: number, -- how fast this one likes to walk
 	walked: number,
 	clock: number,
@@ -365,6 +490,7 @@ local SHIRTS: { [string]: { Color3 } } = {
 local NAMES = { "Passer Ada", "Passer Bram", "Passer Cleo", "Passer Dov", "Passer Edie", "Passer Fitz", "Passer Gwen" }
 
 local walkers: { Walker } = {}
+local walkSpots: { TownRoutes.Spot } = {} -- paved city roads near the camera
 
 local function buildWalkers()
 	for index = 1, PEOPLE do
@@ -378,8 +504,10 @@ local function buildWalkers()
 		walkers[index] = {
 			rig = rig,
 			figure = figure,
-			line = (index - 1) % 4 + 1,
+			road = nil,
 			s = 0,
+			side = 1,
+			dir = 1,
 			speed = random:NextNumber(3.5, 5.5),
 			walked = 0,
 			clock = random:NextNumber(0, 20),
@@ -388,68 +516,110 @@ local function buildWalkers()
 	end
 end
 
+-- The line a walker keeps to: one for each way, so two can pass.
+local function lineOf(side: number, dir: number): number
+	return if side * dir > 0 then TownRoutes.WALK_NEAR else TownRoutes.WALK_FAR
+end
+
+local function walkerAt(walker: Walker): (Vector3, Vector3)
+	local x, y, z, dx, dz = TownRoutes.walkPoint(walker.road :: Region.Road, walker.s, walker.side, lineOf(walker.side, walker.dir))
+	return Vector3.new(x, y, z), Vector3.new(dx * walker.dir, 0, dz * walker.dir)
+end
+
 local function moveWalker(walker: Walker, speed: number)
-	local lane = walks[walker.line]
-	local base = CFrame.new(origin + Vector3.new(along(lane, walker.s), PAVEMENT_Y + 3, lane.z)) * facing(lane.dir)
+	local at, forward = walkerAt(walker)
+	local root = at + Vector3.new(0, 3, 0)
+	local base = CFrame.lookAt(root, root + forward)
 	local pose = if speed > 0
 		then PersonShape.pose("walk", walker.walked / speed, speed)
 		else PersonShape.pose("idle", walker.clock, 0)
 	PersonRig.place(walker.figure, base, pose, walker.rig.parts, moved, places)
 end
 
--- Sends a walker to a spot of the pavement out of the camera's near view.
-local function arrive(walker: Walker): boolean
-	local lane = walks[walker.line]
-	local length = lane.to - lane.from
-	-- near the camera but not too near, where they can be seen walking
-	local near = math.clamp(eye.X + random:NextNumber(UNSEEN + 5, 110) * (if random:NextNumber() < 0.5 then -1 else 1), lane.from, lane.to)
-	if fromEye(near, lane.z) < UNSEEN then
-		return false
+-- A random free spot of pavement between `least` and `most` studs from the camera.
+local function pavement(least: number, most: number, out: number): (Region.Road?, number, number)
+	for _ = 1, 6 do
+		if #walkSpots == 0 then
+			break
+		end
+		local spot = walkSpots[math.floor(random:NextNumber(0, #walkSpots - 0.001)) + 1]
+		local side = if random:NextNumber() < 0.5 then -1 else 1
+		local x, _, z = TownRoutes.walkPoint(spot.road, spot.s, side, out)
+		local far = fromEye(x, z)
+		if far >= least and far <= most and TownRoutes.walkable(spot.road, spot.s, side, out) then
+			return spot.road, spot.s, side
+		end
 	end
-	walker.s = math.clamp((near - lane.from) * lane.dir + (if lane.dir < 0 then length else 0), 0, length)
+	return nil, 0, 1
+end
+
+local function arrive(walker: Walker)
+	local road, s, side = pavement(UNSEEN + 5, 110, TownRoutes.WALK_NEAR)
+	if not road then
+		return
+	end
+	walker.road, walker.s, walker.side = road, s, side
+	walker.dir = if random:NextNumber() < 0.5 then -1 else 1
+	local at = walkerAt(walker)
+	local city = Region.cityAt(at.X, at.Z)
+	if not city or fromEye(at.X, at.Z) < UNSEEN + 2 or not TownRoutes.walkable(road, s, side, lineOf(side, walker.dir)) then
+		return
+	end
+	local shirts = SHIRTS[city]
+	local colour = shirts[math.floor(random:NextNumber(0, #shirts - 0.001)) + 1]
+	for _, part in walker.rig.parts do
+		if part.Name == "Torso" or part.Name == "LeftArm" or part.Name == "RightArm" then
+			part.Color = colour
+		end
+	end
 	walker.on = true
 	walker.rig.model.Parent = folder
 	moveWalker(walker, 0)
-	return true
 end
 
 local function leave(walker: Walker)
 	walker.on = false
+	walker.road = nil
 	walker.rig.model.Parent = nil
 end
 
 local function stepWalker(walker: Walker, index: number, dt: number)
 	walker.clock += dt
-	if index > TownRoutes.count(PEOPLE, busy) then
-		if walker.on and fromEye(along(walks[walker.line], walker.s), walks[walker.line].z) > UNSEEN + 20 then
-			leave(walker)
-		end
-	elseif not walker.on then
-		arrive(walker)
-	end
+	local wanted = index <= TownRoutes.count(PEOPLE, busy)
 	if not walker.on then
+		if wanted then
+			arrive(walker)
+		end
 		return
 	end
-	local lane = walks[walker.line]
-	local x = along(lane, walker.s)
+	local road = walker.road :: Region.Road
+	local at, forward = walkerAt(walker)
+	local far = fromEye(at.X, at.Z)
+	if far > 170 or (not wanted and far > UNSEEN + 20) then
+		leave(walker)
+		return
+	end
 	-- wait politely rather than walk through someone
 	local speed = walker.speed
 	for _, thing in obstacles do
-		local ahead = (thing.x - x) * lane.dir
-		if thing.player and math.abs(thing.z - lane.z) < 1.8 and ahead > 0 and ahead < 4 then
-			speed = 0
+		if thing.player then
+			local ahead = (thing.x - at.X) * forward.X + (thing.z - at.Z) * forward.Z
+			local beside = math.abs((thing.x - at.X) * forward.Z - (thing.z - at.Z) * forward.X)
+			if beside < 1.8 and ahead > 0 and ahead < 4 then
+				speed = 0
+			end
 		end
 	end
-	walker.s += speed * dt
-	walker.walked += speed * dt
-	if walker.s >= lane.to - lane.from then
-		-- the end of the street: turn round and take the other line of this pavement
-		walker.line += if walker.line % 2 == 1 then 1 else -1
-		walker.s = 0
+	if speed > 0 then
+		local s = walker.s + walker.dir * speed * dt
+		if TownRoutes.walkable(road, s + walker.dir * 1.5, walker.side, lineOf(walker.side, walker.dir)) then
+			walker.s = s
+			walker.walked += speed * dt
+		else
+			walker.dir = -walker.dir -- a crossing or the end of the pavement: back the other way
+		end
 	end
-	if fromEye(x, lane.z) < 160 then
-		moveWalker(walker, speed)
-	end
+	moveWalker(walker, speed)
 end
 
 -- Birds ---------------------------------------------------------------------------
@@ -459,7 +629,7 @@ type Bird = {
 	body: Part,
 	left: Part,
 	right: Part,
-	at: Vector3, -- local to the city
+	at: Vector3,
 	velocity: Vector3,
 	yaw: number,
 	state: "gone" | "ground" | "flying",
@@ -471,10 +641,11 @@ local BIRD_COLOURS: { [string]: Color3 } = {
 	maple = Color3.fromRGB(150, 105, 70),
 	neon = Color3.fromRGB(235, 238, 240),
 	goldcrest = Color3.fromRGB(225, 220, 210),
+	country = Color3.fromRGB(70, 65, 70),
 }
 
 local birds: { Bird } = {}
-local flock = Vector3.zero
+local flock: Vector3? = nil
 
 local function buildBirds()
 	for index = 1, BIRDS do
@@ -506,14 +677,17 @@ end
 
 -- A new patch of pavement for the flock, a little way off.
 local function chooseFlock()
-	local lane = walks[1]
-	local side = if random:NextNumber() < 0.5 then -1 else 1
-	local x = math.clamp(eye.X + side * random:NextNumber(UNSEEN + 8, 75), lane.from + 8, lane.to - 8)
-	flock = Vector3.new(x, PAVEMENT_Y + 0.22, if random:NextNumber() < 0.5 then -13.8 else 13.8)
+	local road, s, side = pavement(UNSEEN + 8, 80, 1.6)
+	if road then
+		local x, y, z = TownRoutes.walkPoint(road, s, side, 1.6)
+		flock = Vector3.new(x, y + 0.22, z)
+	else
+		flock = nil
+	end
 end
 
 local function moveBird(bird: Bird, flap: number)
-	local base = CFrame.new(origin + bird.at) * CFrame.Angles(0, bird.yaw, 0)
+	local base = CFrame.new(bird.at) * CFrame.Angles(0, bird.yaw, 0)
 	move(bird.body, base)
 	-- folded wings lie along the back, open ones beat
 	local reach = if bird.state == "flying" then 0.45 else 0.12
@@ -533,24 +707,35 @@ local function stepBird(bird: Bird, index: number, dt: number)
 		if bird.timer > 0 then
 			return
 		end
-		if index == 1 or fromEye(flock.X, flock.Z) < UNSEEN then
+		local patch = flock
+		if index == 1 or not patch or fromEye(patch.X, patch.Z) < UNSEEN or fromEye(patch.X, patch.Z) > 110 then
 			chooseFlock()
+			patch = flock
 		end
-		local x = flock.X + ((index - 1) % 3 - 1) * 1.3 + random:NextNumber(-0.3, 0.3)
-		local z = flock.Z + (if index > 3 then 0.7 else -0.3)
+		if not patch then
+			bird.timer = 2
+			return
+		end
+		local x = patch.X + ((index - 1) % 3 - 1) * 0.8 + random:NextNumber(-0.2, 0.2)
+		local z = patch.Z + (if index > 3 then 0.6 else -0.3)
 		if fromEye(x, z) < UNSEEN or playerWithin(x, z, 20) then
 			bird.timer = 2
 			return
 		end
-		bird.at = Vector3.new(x, flock.Y, z)
+		bird.at = Vector3.new(x, patch.Y, z)
 		bird.yaw = random:NextNumber(0, 6.28)
 		bird.state = "ground"
 		bird.timer = random:NextNumber(0.5, 3)
+		for _, part in { bird.body, bird.left, bird.right } do
+			part.Color = BIRD_COLOURS[place]
+		end
 		bird.model.Parent = folder
 		moveBird(bird, 0)
 	elseif bird.state == "ground" then
 		local near = playerWithin(bird.at.X, bird.at.Z, 11)
-		if near then
+		if fromEye(bird.at.X, bird.at.Z) > 160 then
+			hideBird(bird, 1)
+		elseif near then
 			local away = Vector3.new(bird.at.X - near.x, 0, bird.at.Z - near.z)
 			local flat = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
 			bird.velocity = flat * random:NextNumber(8, 12) + Vector3.new(random:NextNumber(-3, 3), random:NextNumber(7, 11), random:NextNumber(-3, 3))
@@ -595,39 +780,61 @@ local CAT_COLOURS: { [string]: Color3 } = {
 	maple = ginger,
 	neon = Color3.fromRGB(35, 32, 40),
 	goldcrest = Color3.fromRGB(240, 235, 225),
+	country = ginger,
 }
-local CAT_Z = 15.3 -- the back edge of the pavement
+local CAT_LINE = 3.5 -- the back edge of the pavement
 
-local catX, catSide, catDir = 0, 1, 1
+local catRoad: Region.Road? = nil
+local catS, catSide, catDir = 0, 1, 1
 local catSitting = false
 local catTimer = 0
 local catFright = 0 -- seconds left of running away
-local catOn = false
+
+local function catAt(): (Vector3, Vector3)
+	local x, y, z, dx, dz = TownRoutes.walkPoint(catRoad :: Region.Road, catS, catSide, CAT_LINE)
+	return Vector3.new(x, y, z), Vector3.new(dx * catDir, 0, dz * catDir)
+end
 
 local function moveCat()
-	local base = CFrame.new(origin + Vector3.new(catX, PAVEMENT_Y, catSide * CAT_Z)) * facing(catDir)
+	local at, forward = catAt()
+	local base = CFrame.lookAt(at, at + forward)
 	for index, part in catParts do
 		move(part, base * catOffsets[index])
 	end
 end
 
+local function hideCat()
+	catRoad = nil
+	cat.Parent = nil
+end
+
 local function stepCat(dt: number)
-	local lane = walks[1]
-	if not catOn then
-		local x = math.clamp(eye.X + (if random:NextNumber() < 0.5 then -1 else 1) * random:NextNumber(UNSEEN + 5, 70), lane.from + 4, lane.to - 4)
-		if fromEye(x, catSide * CAT_Z) < UNSEEN then
+	local road = catRoad
+	if not road then
+		local found, s, side = pavement(UNSEEN + 5, 90, CAT_LINE)
+		if not found then
 			return
 		end
-		catX, catOn = x, true
+		catRoad, catS, catSide = found, s, side
+		for _, part in catParts do
+			part.Color = CAT_COLOURS[place]
+		end
 		cat.Parent = folder
 		moveCat()
 		return
 	end
+	local at, forward = catAt()
+	if fromEye(at.X, at.Z) > 170 then
+		hideCat()
+		return
+	end
 	catTimer -= dt
-	local near = playerWithin(catX, catSide * CAT_Z, 7)
+	local near = playerWithin(at.X, at.Z, 7)
 	local speed = 0
 	if near then
-		catDir = if catX >= near.x then 1 else -1
+		if (at.X - near.x) * forward.X + (at.Z - near.z) * forward.Z < 0 then
+			catDir = -catDir
+		end
 		catSitting, catTimer = false, 3
 		catFright = 1.2
 	end
@@ -646,12 +853,12 @@ local function stepCat(dt: number)
 		speed = 2.2
 	end
 	if speed > 0 then
-		local x = math.clamp(catX + catDir * speed * dt, lane.from + 2, lane.to - 2)
-		if x == catX then
-			-- cornered at the end of the street: turn back
-			catDir = -catDir
+		local s = catS + catDir * speed * dt
+		if TownRoutes.walkable(road, s + catDir * 1.5, catSide, CAT_LINE) then
+			catS = s
+		else
+			catDir = -catDir -- cornered: turn back
 		end
-		catX = x
 		moveCat()
 	end
 end
@@ -664,88 +871,74 @@ local function hour(): number
 	return if type(value) == "number" then value else 7.8
 end
 
-local function leaveCity()
-	city = ""
+local function hideAll()
+	showing = false
 	folder.Parent = nil
-	returnCars()
+	for _, car in slots do
+		park(car)
+	end
 	for _, walker in walkers do
 		leave(walker)
 	end
 	for _, bird in birds do
 		hideBird(bird, 0)
 	end
-	catOn = false
-	cat.Parent = nil
+	hideCat()
 	table.clear(lastAt)
 end
 
-local function enterCity(id: string)
-	city = id
-	origin = Cities.byId[id].origin
-	lanes = TownRoutes.lanes(id)
-	walks = TownRoutes.walks(id)
-	local camera = Workspace.CurrentCamera :: Camera
-	eye = camera.CFrame.Position - origin
-	gather()
-	local shirts = SHIRTS[id]
-	for index, walker in walkers do
-		for _, part in walker.rig.parts do
-			if part.Name == "Torso" or part.Name == "LeftArm" or part.Name == "RightArm" then
-				part.Color = shirts[(index - 1) % #shirts + 1]
+-- Every half second: where we are, how busy it is, is it dark, and where things may appear.
+local function check()
+	hourNow = hour()
+	place = Region.cityAt(eye.X, eye.Z) or "country"
+	busy = TownRoutes.density(place, hourNow)
+	local wasDark = dark
+	dark = DayCycle.isDark(hourNow)
+	if dark ~= wasDark then
+		for _, car in slots do
+			lightCar(car)
+		end
+	end
+
+	persons = CollectionService:GetTagged("Person")
+	table.clear(vans)
+	local world = Workspace:FindFirstChild("World")
+	for _, id in CITIES do
+		local cityFolder = world and world:FindFirstChild(id)
+		local model = cityFolder and cityFolder:FindFirstChild("Van")
+		if model and model:IsA("Model") then
+			local body = model.PrimaryPart or model:FindFirstChild("Box") :: BasePart?
+			if body then
+				table.insert(vans, body)
 			end
 		end
 	end
-	for _, bird in birds do
-		for _, part in { bird.body, bird.left, bird.right } do
-			part.Color = BIRD_COLOURS[id]
-		end
-	end
-	for _, part in catParts do
-		part.Color = CAT_COLOURS[id]
-	end
-	catSide = if random:NextNumber() < 0.5 then -1 else 1
-	dressCars()
-	folder.Parent = Workspace
-end
 
--- Every half second: which city, how busy, is it dark, and what is on the street.
-local function check()
-	local camera = Workspace.CurrentCamera
-	local value = player:GetAttribute("City")
-	local id = if type(value) == "string" and Cities.byId[value] and PAINTS[value] then value else ""
-	if id ~= "" and camera then
-		local data = Cities.byId[id]
-		local at = camera.CFrame.Position - data.origin
-		local off = math.max(data.streetFrom - at.X, 0, at.X - data.streetTo)
-		if math.sqrt(off * off + at.Z * at.Z) > HIDE_AT then
-			id = ""
+	local road = Region.nearestRoad(eye.X, eye.Z, HIDDEN)
+	if not road then
+		if showing then
+			hideAll()
 		end
+		return
+	end
+	if not showing then
+		showing = true
+		folder.Parent = Workspace
 	end
 
-	local now = hour()
-	busy = TownRoutes.density(id, now)
-	local wasDark = dark
-	dark = DayCycle.isDark(now)
-
-	persons = CollectionService:GetTagged("Person")
-	van = nil
-	local world = Workspace:FindFirstChild("World")
-	local cityFolder = world and world:FindFirstChild(id)
-	local model = cityFolder and cityFolder:FindFirstChild("Van")
-	if model and model:IsA("Model") then
-		van = model.PrimaryPart or model:FindFirstChild("Box") :: BasePart?
+	nearSpots = TownRoutes.spots(eye.X, eye.Z, LAUNCH_NEAR, LAUNCH_FAR)
+	table.clear(mainSpots)
+	for _, spot in nearSpots do
+		if spot.road == road then
+			table.insert(mainSpots, spot)
+		end
 	end
-
-	if id ~= city then
-		if city ~= "" then
-			leaveCity()
-		end
-		if id ~= "" then
-			enterCity(id)
-		end
-	elseif dark ~= wasDark then
-		for _, car in slots do
-			lightCar(car)
+	walkSpots = TownRoutes.spots(eye.X, eye.Z, UNSEEN, 110)
+	for index = #walkSpots, 1, -1 do
+		local spot = walkSpots[index]
+		local x, z = Region.at(spot.road, spot.s)
+		if not Region.cityAt(x, z) then
+			table.remove(walkSpots, index)
 		end
 	end
 end
@@ -760,6 +953,7 @@ local function step(dt: number)
 	dt = math.min(dt, 0.1) -- after a stutter, nothing leaps
 	table.clear(moved)
 	table.clear(places)
+	eye = camera.CFrame.Position
 
 	nextCheck -= dt
 	if nextCheck <= 0 then
@@ -767,14 +961,25 @@ local function step(dt: number)
 		check()
 	end
 
-	if city ~= "" then
-		eye = camera.CFrame.Position - origin
+	if showing then
 		gather()
-		for index, car in slots do
-			driveCar(car, index, dt)
-		end
+		-- walkers first: a car must see where they are
 		for index, walker in walkers do
 			stepWalker(walker, index, dt)
+		end
+		for _, walker in walkers do
+			if walker.on then
+				local at = walkerAt(walker)
+				obstacle(at.X, at.Z, 0.8)
+			end
+		end
+		for _, car in slots do
+			if car.on then
+				outline(car)
+			end
+		end
+		for index = 1, CARS do
+			driveCar(index, dt)
 		end
 		for index, bird in birds do
 			stepBird(bird, index, dt)

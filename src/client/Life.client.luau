@@ -12,7 +12,6 @@ local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Cities = require(Shared:WaitForChild("Cities"))
 local Mood = require(Shared:WaitForChild("Mood"))
 
 local AIR_TOUCH = 8
@@ -171,50 +170,9 @@ for index = 1, if touch() then FISH_TOUCH else FISH_OTHER do
 	})
 end
 
--- Where fish may swim in one city. The sea loops stay clear of the pier posts, the beach
--- slope and the boat.
-local function loopsOf(city: string): { Loop }
-	local data = Cities.byId[city]
-	local loops: { Loop } = {}
-	if not data then
-		return loops
-	end
-	if city == "neon" then
-		local spots = {
-			{ 3, -119, 4, -2.4 },
-			{ -26, -122, 5, -3 },
-			{ 5, -138, 6, -2.2 },
-			{ -28, -140, 4, -3.6 },
-			{ 2, -156, 5, -3.2 },
-			{ -30, -160, 6, -2.6 },
-			{ 14, -128, 5, -4 },
-			{ -36, -130, 4, -2 },
-		}
-		for index, spot in spots do
-			table.insert(loops, {
-				centre = data.origin + Vector3.new(spot[1], spot[4], spot[2]),
-				radius = spot[3],
-				speed = (2 + index % 3 * 0.5) * (if index % 2 == 0 then 1 else -1),
-				size = 1.6,
-				phase = index * 1.7,
-			})
-		end
-	elseif city == "goldcrest" then
-		for _, prop in data.props do
-			if prop.kind == "fountain" then
-				for n = 0, 1 do
-					table.insert(loops, {
-						centre = data.origin + Vector3.new(prop.x, 0.65 * prop.scale, prop.z),
-						radius = 2.4 * prop.scale,
-						speed = 1.4,
-						size = 1,
-						phase = n * math.pi,
-					})
-				end
-			end
-		end
-	end
-	return loops
+-- Where fish may swim in one city: nowhere until the river, lake and sea have their loops.
+local function loopsOf(_city: string): { Loop }
+	return {}
 end
 
 local cityLoops: { Loop } = {}

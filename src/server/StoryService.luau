@@ -226,10 +226,12 @@ local function visit(id: string, offset: number)
 	local home = world.lots[id]
 	local rosa = world.lots.rosa
 	local lines = Clients.byId[id].lines[if state.path == "bad" then "visitBad" else "visitGood"]
-	local spot = rosa.frontYard + Vector3.new(offset, 0, -2)
+	local spot = rosa.cframe:PointToWorldSpace(Vector3.new(-4 + offset, 0, 7)) -- just outside her door
 
 	WorldBuilder.setDoorOpen(home, true)
-	npc:walk({ home.frontYard, spot }, 10, function()
+	local path = WorldBuilder.route(home.frontYard, spot)
+	table.insert(path, 1, home.frontYard)
+	npc:walk(path, 10, function()
 		if ClientService.epoch(id) ~= epoch then
 			return
 		end
@@ -242,7 +244,9 @@ local function visit(id: string, offset: number)
 				return
 			end
 			WorldBuilder.setDoorOpen(home, true)
-			npc:walk({ home.frontYard, home.doorInside }, 10, function()
+			local back = WorldBuilder.route(spot, home.frontYard)
+			table.insert(back, home.doorInside)
+			npc:walk(back, 10, function()
 				if ClientService.epoch(id) == epoch then
 					npc:face(home.frontYard)
 					ClientService.closeUp(id)
@@ -538,28 +542,29 @@ end
 
 -- Setup --------------------------------------------------------------------
 
-local function setupDoors()
-	for _, data in Clients.lots do
-		local record = world.lots[data.id]
-		if data.kind == "refuser" then
-			local used = 0
-			PlayerUtil.onPrompt(PlayerUtil.makePrompt(record.doorstep, "Knock", data.name, 0), function(player)
-				used += 1
-				refusals += 1
-				say(player, data.name, data.lines.refuse[(used - 1) % #data.lines.refuse + 1])
-				refresh()
-			end)
-		elseif data.kind == "pawn" then
-			-- Lucky stands behind his counter.
-			local npc = Npc.new(data.name, record.doorInside, {
-				shirt = Color3.fromRGB(120, 40, 60),
-				hair = Color3.fromRGB(25, 25, 30),
-			})
-			npc:face(record.frontYard)
-			PlayerUtil.onPrompt(PlayerUtil.makePrompt(record.doorstep, "Talk", "Lucky's Pawn", 0), shop)
-		end
+-- The refusers and Lucky; ClientService looks after the clients.
+local function setupDoor(data: Clients.Lot, record: WorldBuilder.Lot)
+	if data.kind == "refuser" then
+		local used = 0
+		PlayerUtil.onPrompt(PlayerUtil.makePrompt(record.doorstep, "Knock", data.name, 0), function(player)
+			used += 1
+			refusals += 1
+			say(player, data.name, data.lines.refuse[(used - 1) % #data.lines.refuse + 1])
+			refresh()
+		end)
+	elseif data.kind == "pawn" then
+		-- Lucky stands behind his counter.
+		local npc = Npc.new(data.name, record.doorInside, {
+			shirt = Color3.fromRGB(120, 40, 60),
+			hair = Color3.fromRGB(25, 25, 30),
+		})
+		npc:face(record.frontYard)
+		PlayerUtil.onPrompt(PlayerUtil.makePrompt(record.doorstep, "Talk", "Lucky's Pawn", 0), shop)
 	end
+end
 
+-- The three things to photograph in Victor's mansion.
+local function setupPhotos()
 	local spots = world.lots.victor.caseSpots or {}
 	for index, part in spots do
 		local prompt = PlayerUtil.makePrompt(part, "Take a photo", "", 1)
@@ -591,7 +596,14 @@ end
 
 function StoryService.start(newWorld: WorldBuilder.World)
 	world = newWorld
-	setupDoors()
+	WorldBuilder.onCityReady(function(cityId)
+		for _, data in Clients.lots do
+			if data.city == cityId then
+				setupDoor(data, world.lots[data.id])
+			end
+		end
+	end)
+	setupPhotos()
 	ClientService.start(world, {
 		availability = availability,
 		intercept = intercept,

@@ -40,12 +40,11 @@ local function makePatch(spot: CarShapes.PatchSpot, base: CFrame, color: Color3,
 	table.insert(list, patch)
 end
 
--- Builds a car at `position` (position.Y is the ground height) inside `parent`.
+-- Builds a car standing on the ground at `base` (its front towards -Z) inside `parent`.
 -- `clientId` picks the kind of car and the number plate (a sedan if left out).
 -- Returns the car Model, the ordered body dirt patches and the 4 tire patches.
-function CarBuilder.build(position: Vector3, bodyColor: Color3, parent: Instance, clientId: string?): (Model, { BasePart }, { BasePart })
+function CarBuilder.build(base: CFrame, bodyColor: Color3, parent: Instance, clientId: string?): (Model, { BasePart }, { BasePart })
 	local kind = CarShapes.kindOf(clientId or "")
-	local base = CFrame.new(position)
 
 	local model = Instance.new("Model")
 	model.Name = "DirtyCar"

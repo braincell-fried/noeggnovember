@@ -225,6 +225,7 @@ arrowText.Text = "▼"
 marker.Parent = playerGui
 
 local lastDistance = -1
+local ARRIVED = 20 -- studs; a spot marked on the phone map is done with this close
 
 local function updateDistance()
 	if not marker.Enabled then
@@ -235,7 +236,12 @@ local function updateDistance()
 	if not root or not root:IsA("BasePart") then
 		return
 	end
-	local distance = math.floor((root.Position - waypoint.WorldPosition).Magnitude + 0.5)
+	local away = root.Position - waypoint.WorldPosition
+	if typeof(player:GetAttribute("MapPin")) == "Vector3" and math.sqrt(away.X * away.X + away.Z * away.Z) < ARRIVED then
+		player:SetAttribute("MapPin", nil)
+		return
+	end
+	local distance = math.floor(away.Magnitude + 0.5)
 	if distance ~= lastDistance then
 		lastDistance = distance
 		distanceText.Text = string.format("%d studs", distance)
@@ -243,7 +249,8 @@ local function updateDistance()
 end
 
 local function refreshWaypoint()
-	local position = gameState:GetAttribute("ObjectivePos")
+	-- A spot the player marked on the phone map comes before the story's own marker.
+	local position = player:GetAttribute("MapPin") or gameState:GetAttribute("ObjectivePos")
 	local busy = player:GetAttribute("InDialog") == true or player:GetAttribute("InMenu") == true
 	if typeof(position) == "Vector3" and not busy then
 		waypoint.WorldPosition = position
@@ -354,7 +361,7 @@ for _, name in
 do
 	gameState:GetAttributeChangedSignal(name):Connect(refresh)
 end
-for _, name in { "Heat", "Carrying", "Loot", "City", "CallUntil", "CallClient" } do
+for _, name in { "Heat", "Carrying", "Loot", "City", "CallUntil", "CallClient", "MapPin" } do
 	player:GetAttributeChangedSignal(name):Connect(refresh)
 end
 player:GetAttributeChangedSignal("InDialog"):Connect(refreshAll)

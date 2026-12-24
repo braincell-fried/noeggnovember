@@ -1,9 +1,11 @@
 --!strict
--- Getting between the cities: the parked vans, the "Travel" prompts and menu button, and
--- making sure you come back to life in the city you are in. Only your own character moves.
+-- Getting between the cities: the parked vans, the "Travel" prompts and menu button, noticing
+-- when you walk into another city, coming back to life in the city you are in, and bringing back
+-- anybody who falls out of the region. Only your own character moves.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Actions = require(script.Parent.Actions)
 local ClientService = require(script.Parent.ClientService)
@@ -17,14 +19,16 @@ local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Cities = require(ReplicatedStorage.Shared.Cities)
 local Progress = require(ReplicatedStorage.Shared.Progress)
+local Region = require(ReplicatedStorage.Shared.Region)
 local Skins = require(ReplicatedStorage.Shared.Skins)
 
 local HOME = "rustwood"
 local COOLDOWN = 3 -- seconds between two trips by one player
 local STREAM_TIMEOUT = 5
-local SPAWN_GRACE = 6 -- nobody can walk to another city this soon after coming to life
--- Cities are 700 studs apart; closer than this counts as being in that city.
-local CITY_REACH = 350
+local SPAWN_GRACE = 2 -- seconds after coming to life in which your city does not change
+local SPAWN_REACH = 40 -- coming to life further from the spawn point than this is a mistake
+local LOWEST = -40 -- nothing in the region is this deep
+local OUTSIDE = 12 -- studs past the region's edge (its walls are 8 thick)
 
 local Travel = {}
 
@@ -78,7 +82,7 @@ local function refreshVans(leaving: Player?)
 		return
 	end
 	for id, city in world.cities do
-		vans[id] = VanBuilder.build(city.folder, city.vanSpot, {
+		vans[id] = VanBuilder.build(city.folder, city.van, {
 			tier = data.van,
 			skin = Skins.byId[data.skins.van],
 			sign = Skins.byId[data.skins.sign],
@@ -124,11 +128,13 @@ local function refusal(player: Player, city: Cities.City): string?
 	return nil
 end
 
-local function moveTo(player: Player, cityId: string)
-	local record = world.cities[cityId]
+-- Puts somebody down on their feet, standing still (they may have been falling).
+local function moveTo(player: Player, feet: CFrame)
 	local character = player.Character
-	if record and character then
-		character:PivotTo(CFrame.new(record.arrival + Vector3.new(0, 3, 0)))
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if character and root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity = Vector3.zero
+		character:PivotTo(feet * CFrame.new(0, 3, 0))
 	end
 end
 
@@ -152,6 +158,9 @@ function Travel.go(player: Player, cityId: unknown)
 		return
 	end
 	local reason = refusal(player, city)
+	if not reason and not WorldBuilder.isReady(city.id) then
+		reason = string.format("The road to %s is still being swept. Try again in a few seconds.", city.name)
+	end
 	if reason then
 		DialogService.notify(player, reason, "bad")
 		return
@@ -172,31 +181,37 @@ function Travel.go(player: Player, cityId: unknown)
 	lastTrip[player] = os.clock()
 	DialogService.close(player)
 	settle(player, city.id)
-	moveTo(player, city.id)
+	moveTo(player, CFrame.new(record.arrival))
 	DialogService.notify(player, "Welcome to " .. city.name .. "!", "info")
 end
 
--- The cities are far apart, but the baseplate lets you walk between some of them. With a van
--- that is fine and you simply arrive; without one you are brought back.
-local function checkBorder(player: Player)
+-- Fell through the world, or got past the walls.
+local function isLost(at: Vector3): boolean
+	local b = Region.bounds
+	return at.Y < LOWEST
+		or at.X < b.minX - OUTSIDE
+		or at.X > b.maxX + OUTSIDE
+		or at.Z < b.minZ - OUTSIDE
+		or at.Z > b.maxZ + OUTSIDE
+end
+
+-- The roads are open to everybody: whoever walks into a city belongs to it from then on.
+-- Between the cities you still belong to the last one.
+local function lookWhere(player: Player)
 	local root = PlayerUtil.aliveRoot(player)
-	if not root or travelling[player] or os.clock() - (lastTrip[player] or -COOLDOWN) < COOLDOWN then
+	if not root or travelling[player] then
 		return
 	end
-	local here = cityOf(player)
-	for _, city in Cities.list do
-		if city.id ~= here and math.abs(root.Position.Z - city.origin.Z) < CITY_REACH then
-			lastTrip[player] = os.clock()
-			if os.clock() - (lastSpawn[player] or -SPAWN_GRACE) < SPAWN_GRACE then
-				moveTo(player, here) -- not a walk: they came to life in the wrong city
-			elseif hasRide(player, city) then
-				settle(player, city.id)
-			else
-				moveTo(player, here)
-				DialogService.notify(player, string.format("%s is a long way. %s", city.name, vanHint(city)), "bad")
-			end
-			return
-		end
+	if isLost(root.Position) then
+		moveTo(player, world.cities[cityOf(player)].spawn)
+		DialogService.notify(player, "Whoops, you got lost. Back to town!", "info")
+		return
+	end
+	local here = Region.cityAt(root.Position.X, root.Position.Z)
+	local justSpawned = os.clock() - (lastSpawn[player] or -SPAWN_GRACE) < SPAWN_GRACE
+	if here and here ~= cityOf(player) and not justSpawned then
+		settle(player, here)
+		DialogService.notify(player, "Welcome to " .. Cities.byId[here].name .. "!", "info")
 	end
 end
 
@@ -224,6 +239,12 @@ end
 -- Setup ----------------------------------------------------------------------
 
 local function buildStops()
+	-- The Studio template has a spawn pad of its own at the origin.
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("SpawnLocation") then
+			child:Destroy()
+		end
+	end
 	for _, city in Cities.list do
 		local record = world.cities[city.id]
 
@@ -231,8 +252,7 @@ local function buildStops()
 		local spawn = Instance.new("SpawnLocation")
 		spawn.Name = "Spawn_" .. city.id
 		spawn.Size = Vector3.new(6, 0.2, 4)
-		local position = if city.id == HOME then city.origin + Vector3.new(0, 0, 6) else record.arrival
-		spawn.CFrame = CFrame.new(position + Vector3.new(0, 0.1, 0))
+		spawn.CFrame = record.spawn * CFrame.new(0, 0.1, 0)
 		spawn.Anchored = true
 		spawn.Transparency = 1
 		spawn.CanCollide = false
@@ -246,9 +266,7 @@ local function buildStops()
 		local stop = Instance.new("Part")
 		stop.Name = "VanSpot"
 		stop.Size = Vector3.new(2, 2, 1)
-		-- At the side of the van that faces the street.
-		local towardsStreet = if city.vanSpot.Z >= 0 then -4.5 else 4.5
-		stop.CFrame = CFrame.new(record.vanSpot + Vector3.new(0, 2, towardsStreet))
+		stop.CFrame = record.van * CFrame.new(0, 2, -4.5) -- at the side that faces the street
 		stop.Anchored = true
 		stop.Transparency = 1
 		stop.CanCollide = false
@@ -268,23 +286,26 @@ local function setupPlayer(player: Player)
 	end
 	-- Without this, Roblox could pick any city's spawn point for a new arrival.
 	player.RespawnLocation = spawns[cityOf(player)]
-	local function onCharacter(character: Model)
+	-- `early`: they came to life before our spawn points were there.
+	local function onCharacter(character: Model, early: boolean?)
 		lastSpawn[player] = os.clock()
 		task.defer(function()
-			-- Safety net: if they appeared in the wrong city, move them.
+			-- Safety net: if they appeared anywhere but at their city's spawn point, take them there.
 			task.wait()
 			local record = world.cities[cityOf(player)]
 			local root = character:FindFirstChild("HumanoidRootPart")
 			if player.Character == character and root and root:IsA("BasePart") then
-				if math.abs(root.Position.Z - record.data.origin.Z) > CITY_REACH then
-					moveTo(player, record.data.id)
+				if early or (root.Position - record.spawn.Position).Magnitude > SPAWN_REACH then
+					moveTo(player, record.spawn)
 				end
 			end
 		end)
 	end
-	connections[player] = player.CharacterAdded:Connect(onCharacter)
+	connections[player] = player.CharacterAdded:Connect(function(character)
+		onCharacter(character)
+	end)
 	if player.Character then
-		onCharacter(player.Character)
+		onCharacter(player.Character, true)
 	end
 end
 
@@ -326,7 +347,7 @@ function Travel.start(newWorld: WorldBuilder.World)
 		while true do
 			task.wait(1)
 			for _, player in Players:GetPlayers() do
-				checkBorder(player)
+				lookWhere(player)
 			end
 		end
 	end)

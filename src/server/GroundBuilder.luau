@@ -101,7 +101,7 @@ local function writeChunk(cx: number, cz: number)
 	local x0, z0 = MIN_X + cx * CHUNK, MIN_Z + cz * CHUNK
 	local heights: { number } = table.create(N * N, 0)
 	local tops: { Enum.Material } = table.create(N * N, Material.Grass)
-	local low, high = math.huge, -math.huge
+	local low: number, high: number = math.huge, -math.huge
 	local wet = false
 	for ix = 0, N - 1 do
 		local x = x0 + ix * VOXEL + VOXEL / 2
@@ -120,21 +120,27 @@ local function writeChunk(cx: number, cz: number)
 				tops[i] = SURFACE[RegionGround.surface(x, z)]
 			end
 			heights[i] = y
-			low, high = math.min(low, y), math.max(high, y)
+			if y < low then
+				low = y
+			end
+			if y > high then
+				high = y
+			end
 		end
 	end
 
-	local bottom = math.floor((low - DEPTH) / VOXEL) * VOXEL
-	local top = math.ceil((if wet then math.max(high, WATER_Y) else high) / VOXEL) * VOXEL
-	local layers = (top - bottom) // VOXEL
+	local highest: number = if wet then math.max(high, WATER_Y) else high
+	local bottom: number = math.floor((low - DEPTH) / VOXEL) * VOXEL
+	local top: number = math.ceil(highest / VOXEL) * VOXEL
+	local layers: number = (top - bottom) // VOXEL
 
-	local materials: { { { Enum.Material } } } = table.create(N)
-	local solid: { { { number } } } = table.create(N)
-	local liquid: { { { number } } } = table.create(N)
+	local materials: { { { Enum.Material } } } = {}
+	local solid: { { { number } } } = {}
+	local liquid: { { { number } } } = {}
 	for ix = 1, N do
-		local materialPlane: { { Enum.Material } } = table.create(layers)
-		local solidPlane: { { number } } = table.create(layers)
-		local liquidPlane: { { number } } = table.create(layers)
+		local materialPlane: { { Enum.Material } } = {}
+		local solidPlane: { { number } } = {}
+		local liquidPlane: { { number } } = {}
 		for iy = 1, layers do
 			materialPlane[iy] = table.create(N, Material.Air)
 			solidPlane[iy] = table.create(N, 0)

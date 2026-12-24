@@ -178,7 +178,7 @@ Region.cities = {
 	maple = { x = 10, z = -2000, border = blob(770, 900, 640, 590, 1) },
 	neon = { x = 1940, z = 150, border = blob(2700, 3050, 690, 640, 4) },
 	goldcrest = { x = 2070, z = -1960, border = blob(2830, 940, 640, 600, 2) },
-}
+} :: { [string]: { x: number, z: number, border: { Point } } }
 
 local function hill(mx: number, my: number, r: number, h: number): Circle
 	return { x = mx - OX, z = my - OZ, r = r * 1.15, h = h }
@@ -209,7 +209,7 @@ local CITY_IDS = { "rustwood", "maple", "neon", "goldcrest" }
 
 function Region.cityAt(x: number, z: number): string?
 	for _, id in CITY_IDS do
-		local city = (Region.cities :: any)[id]
+		local city = Region.cities[id]
 		local dx, dz = x - city.x, z - city.z
 		if dx * dx + dz * dz < 900 * 900 and inPolygon(city.border, x, z) then
 			return id

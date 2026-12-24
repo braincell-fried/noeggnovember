@@ -202,10 +202,15 @@ local function goHome(client: Client)
 	local closeAfter = 6
 	local start = client.npc.root.Position
 	if not record.isInside(start) then
-		table.insert(path, 1, record.frontYard)
+		path = WorldBuilder.route(start, record.frontYard)
+		table.insert(path, record.doorInside)
 		WorldBuilder.setDoorOpen(record, true)
 		-- After a long chase the walk home takes a while: keep the door open until they are in.
-		local distance = (record.frontYard - start).Magnitude + (record.doorInside - record.frontYard).Magnitude
+		local distance, last = 0, start
+		for _, point in path do
+			distance += (point - last).Magnitude
+			last = point
+		end
 		closeAfter = math.max(closeAfter, distance / WALK_SPEED + 1)
 	end
 	client.npc:walk(path, WALK_SPEED, function()
@@ -367,7 +372,7 @@ local function refusalFor(client: Client, player: Player): string?
 		return "..."
 	end
 	if PlayerUtil.cityOf(player) ~= client.data.city then
-		return "You walked here? Come back with a van and we'll talk."
+		return "One second, I'm still finding my glasses. Knock again!" -- Travel notes a new city once a second
 	end
 	local availability = h.availability(client.data.id, player)
 	local now = os.clock()
@@ -933,12 +938,15 @@ end
 
 local carFolder = Instance.new("Folder")
 carFolder.Name = "Jobs"
-local readyCities: { [string]: boolean } = {}
+local readyCities: { [string]: boolean } = {} -- the cars are there
+local wantedCities: { [string]: boolean } = {} -- somebody is there or on the way
 
 -- Builds the clients' cars in one city. Each car is about 160 parts, so a city gets its cars
 -- just before the first visitor arrives instead of when the server starts.
 function ClientService.prepareCity(cityId: string)
-	if readyCities[cityId] then
+	wantedCities[cityId] = true
+	-- A city that is still being built gets its cars when its houses stand.
+	if readyCities[cityId] or not WorldBuilder.isReady(cityId) then
 		return
 	end
 	readyCities[cityId] = true
@@ -946,9 +954,9 @@ function ClientService.prepareCity(cityId: string)
 		local data, record = client.data, client.record
 		if data.city == cityId then
 			local carX = data.houseSize.X / 2 + 8
-			local position = record.cframe:PointToWorldSpace(Vector3.new(carX, 0, 16))
+			local place = record.cframe * CFrame.new(carX, 0, 16) -- on the driveway, nose to the street
 			local model, body, tires =
-				CarBuilder.build(position, data.carColor or Color3.new(0.5, 0.5, 0.5), carFolder, id)
+				CarBuilder.build(place, data.carColor or Color3.new(0.5, 0.5, 0.5), carFolder, id)
 			model.Name = "Car_" .. id
 			JobService.prepare(id, model, body, tires)
 		end
@@ -1017,11 +1025,16 @@ function ClientService.start(world: WorldBuilder.World, newHooks: Hooks)
 	publishMeter(-1, "")
 
 	carFolder.Parent = Workspace
-	for _, data in Clients.lots do
-		if data.kind == "client" then
-			setupClient(data, world.lots[data.id])
+	WorldBuilder.onCityReady(function(cityId)
+		for _, data in Clients.lots do
+			if data.kind == "client" and data.city == cityId then
+				setupClient(data, world.lots[data.id])
+			end
 		end
-	end
+		if wantedCities[cityId] then
+			ClientService.prepareCity(cityId)
+		end
+	end)
 	-- Everyone starts in the first city; Travel asks for the others when somebody goes there.
 	ClientService.prepareCity(Cities.list[1].id)
 

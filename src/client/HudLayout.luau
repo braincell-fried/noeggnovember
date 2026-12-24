@@ -142,4 +142,47 @@ function HudLayout.compute(width: number, height: number, rows: number, inDialog
 	}
 end
 
+----------------------------------------------------------------------- phone menu
+
+local TAB_GAP = 4
+local TAB_SMALLEST = 66 -- still easy to hit with a finger; narrower than this and the row scrolls
+
+-- The width of one tab, so that the whole row fits beside the close button.
+function HudLayout.tabWidth(menuW: number, count: number): number
+	return math.max(TAB_SMALLEST, math.floor((menuW - 62 - TAB_GAP * (count - 1)) / count))
+end
+
+-- The room a tab has inside the menu (the menu's scrolling page).
+function HudLayout.menuPage(menu: Rect): (number, number)
+	return menu.w - 20, menu.h - 84
+end
+
+local SIDE_W = 200 -- four 47 pixel buttons side by side
+local MAP_GAP = 8
+
+-- The map tab: the map on the left, words and buttons on the right.
+function HudLayout.map(pageW: number, pageH: number): { view: Rect, side: Rect }
+	local viewW = math.max(100, pageW - SIDE_W - MAP_GAP)
+	return {
+		view = { x = 0, y = 0, w = viewW, h = pageH },
+		side = { x = viewW + MAP_GAP, y = 0, w = SIDE_W, h = pageH },
+	}
+end
+
+-- Pixels per stud for the three zoom steps: everything, filling the width, close up.
+function HudLayout.mapZooms(viewW: number, viewH: number, worldW: number, worldH: number): { number }
+	local whole = math.min(viewW / worldW, viewH / worldH)
+	local middle = math.max(viewW / worldW, whole * 3.5)
+	return { whole, middle, middle * 2.4 }
+end
+
+-- Where the drawing goes along one side so that pixel `centre` of it is in the middle of the
+-- window, without pulling its edge inside. A drawing smaller than the window sits in the middle.
+function HudLayout.mapPan(centre: number, window: number, drawing: number): number
+	if drawing <= window then
+		return math.floor((window - drawing) / 2)
+	end
+	return math.floor(math.clamp(window / 2 - centre, window - drawing, 0))
+end
+
 return HudLayout

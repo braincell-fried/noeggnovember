@@ -30,8 +30,9 @@ local SHAPES = {
 	{ box = 11, height = 6, width = 6.5 },
 }
 
--- Builds a van standing on the ground at `position`, lying along the street (cab towards +x).
-function VanBuilder.build(parent: Instance, position: Vector3, style: Style): Model
+-- Builds a van standing on the ground at `base`, long side along its X (cab towards +X).
+-- Its -Z side looks at the street.
+function VanBuilder.build(parent: Instance, base: CFrame, style: Style): Model
 	local tier = math.clamp(style.tier, 1, 3)
 	local shape = SHAPES[tier]
 	local skin = style.skin
@@ -46,7 +47,7 @@ function VanBuilder.build(parent: Instance, position: Vector3, style: Style): Mo
 	local function add(part: BasePart, name: string, size: Vector3, offset: Vector3, color: Color3, solid: boolean?): BasePart
 		part.Name = name
 		part.Size = size
-		part.CFrame = CFrame.new(position + offset)
+		part.CFrame = base * CFrame.new(offset)
 		part.Color = color
 		part.Material = Enum.Material.SmoothPlastic
 		part.Anchored = true
@@ -66,7 +67,7 @@ function VanBuilder.build(parent: Instance, position: Vector3, style: Style): Mo
 		part.Shape = Enum.PartType.Cylinder
 		add(part, name, size, offset, color, solid)
 		if sideways then
-			part.CFrame = CFrame.new(position + offset) * CFrame.Angles(0, math.pi / 2, 0)
+			part.CFrame = base * CFrame.new(offset) * CFrame.Angles(0, math.pi / 2, 0)
 		end
 		return part
 	end
@@ -92,7 +93,7 @@ function VanBuilder.build(parent: Instance, position: Vector3, style: Style): Mo
 	-- The sloped windscreen: a wedge turned so that it falls away towards the front.
 	local screen = add(Instance.new("WedgePart"), "Windscreen", Vector3.new(shape.width - 0.3, cabTop - waist, slope), Vector3.zero, GLASS, true)
 	screen.Material = Enum.Material.Glass
-	screen.CFrame = CFrame.new(position + Vector3.new(front - slope / 2, (waist + cabTop) / 2, 0)) * CFrame.Angles(0, -math.pi / 2, 0)
+	screen.CFrame = base * CFrame.new(front - slope / 2, (waist + cabTop) / 2, 0) * CFrame.Angles(0, -math.pi / 2, 0)
 
 	-- Cab door: window, seam, handle and mirror on each side.
 	for _, side in { -1, 1 } do
@@ -154,7 +155,7 @@ function VanBuilder.build(parent: Instance, position: Vector3, style: Style): Mo
 			background
 		)
 		local gui = Instance.new("SurfaceGui")
-		-- Front faces -z (the street, for a van parked north of it); Back faces +z.
+		-- Front faces the van's own -Z (the street), Back faces +Z.
 		gui.Face = if side < 0 then Enum.NormalId.Front else Enum.NormalId.Back
 		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 		gui.PixelsPerStud = 40

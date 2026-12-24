@@ -1,22 +1,23 @@
 --!strict
--- The garage yards at the west end of Rustwood: one per player, with the garage sign and
+-- The garage yards in the west of Rustwood (places in RegionLots): one per player, with the garage sign and
 -- the plant beds. It only shows what is in the saved data; Growth does the buying and picking.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Cities = require(ReplicatedStorage.Shared.Cities)
 local Farm = require(ReplicatedStorage.Shared.Farm)
+local RegionLots = require(ReplicatedStorage.Shared.RegionLots)
 local Skins = require(ReplicatedStorage.Shared.Skins)
 local DialogService = require(script.Parent.DialogService)
 local Growth = require(script.Parent.Growth)
 local PlayerData = require(script.Parent.PlayerData)
 local PlayerUtil = require(script.Parent.PlayerUtil)
+local WorldBuilder = require(script.Parent.WorldBuilder)
 
-local YARD_X = { -190, -230, -270, -310 } -- local to Rustwood, north side of the street
+local YARDS = 4
 local BED_X = { -10.5, -3.5, 3.5, 10.5 }
-local BED_Z = { 23, 33 }
+local BED_Z = { 7, 17 }
 local REFRESH_SECONDS = 5
 local PROMPT_DISTANCE = 6
 
@@ -35,7 +36,7 @@ type Bed = {
 }
 
 type Yard = {
-	x: number,
+	place: CFrame, -- the middle of its street side; the yard runs back along +Z
 	folder: Folder,
 	title: TextLabel,
 	slogan: TextLabel,
@@ -47,14 +48,13 @@ type Yard = {
 local FarmYard = {}
 
 local yards: { Yard } = {}
-local origin = Vector3.zero
 local started = false
 
-local function block(parent: Instance, name: string, size: Vector3, position: Vector3, color: Color3): Part
+local function block(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3): Part
 	local part = Instance.new("Part")
 	part.Name = name
 	part.Size = size
-	part.CFrame = CFrame.new(position)
+	part.CFrame = cframe
 	part.Color = color
 	part.Material = Enum.Material.SmoothPlastic
 	part.Anchored = true
@@ -77,20 +77,20 @@ end
 
 -- A small open garage with a sign over the door, facing the street.
 local function buildYard(index: number, parent: Instance): Yard
-	local x = YARD_X[index]
+	local place = WorldBuilder.frameOf(RegionLots.yard(index))
 	local folder = Instance.new("Folder")
 	folder.Name = "Yard" .. index
 	folder.Parent = parent
-	local function at(dx: number, y: number, z: number): Vector3
-		return origin + Vector3.new(x + dx, y, z)
+	local function at(x: number, y: number, z: number): CFrame
+		return place * CFrame.new(x, y, z)
 	end
 	local wall = Color3.fromRGB(170, 160, 150)
-	block(folder, "Floor", Vector3.new(32, 0.1, 34), at(0, 0.05, 33), Color3.fromRGB(125, 120, 105))
-	block(folder, "Back", Vector3.new(24, 10, 1), at(0, 5, 49.5), wall)
-	block(folder, "Left", Vector3.new(1, 10, 9), at(-11.5, 5, 44.5), wall)
-	block(folder, "Right", Vector3.new(1, 10, 9), at(11.5, 5, 44.5), wall)
-	block(folder, "Roof", Vector3.new(26, 0.6, 11), at(0, 10.3, 44.5), Color3.fromRGB(110, 80, 70))
-	local board = block(folder, "Sign", Vector3.new(20, 3.6, 0.4), at(0, 12.4, 39.4), Color3.fromRGB(60, 60, 70))
+	block(folder, "Floor", Vector3.new(32, 0.6, 34), at(0, -0.2, 17), Color3.fromRGB(125, 120, 105))
+	block(folder, "Back", Vector3.new(24, 10, 1), at(0, 5, 33.5), wall)
+	block(folder, "Left", Vector3.new(1, 10, 9), at(-11.5, 5, 28.5), wall)
+	block(folder, "Right", Vector3.new(1, 10, 9), at(11.5, 5, 28.5), wall)
+	block(folder, "Roof", Vector3.new(26, 0.6, 11), at(0, 10.3, 28.5), Color3.fromRGB(110, 80, 70))
+	local board = block(folder, "Sign", Vector3.new(20, 3.6, 0.4), at(0, 12.4, 23.4), Color3.fromRGB(60, 60, 70))
 
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
@@ -102,7 +102,7 @@ local function buildYard(index: number, parent: Instance): Yard
 	title.Text = "Garage for rent"
 	slogan.Text = ""
 
-	return { x = x, folder = folder, title = title, slogan = slogan, board = board, beds = {}, owner = nil }
+	return { place = place, folder = folder, title = title, slogan = slogan, board = board, beds = {}, owner = nil }
 end
 
 local function paintSign(yard: Yard)
@@ -135,11 +135,11 @@ local function paintBed(bed: Bed, seedId: string, planted: number)
 
 	local height = 0.4 + grown * 2.4
 	local ball = 0.3 + grown * 1.5
-	local base = bed.soil.Position + Vector3.new(0, 0.3, 0)
+	local base = bed.soil.CFrame * CFrame.new(0, 0.3, 0)
 	bed.stem.Size = Vector3.new(0.4, height, 0.4)
-	bed.stem.CFrame = CFrame.new(base + Vector3.new(0, height / 2, 0))
+	bed.stem.CFrame = base * CFrame.new(0, height / 2, 0)
 	bed.head.Size = Vector3.new(ball, ball, ball)
-	bed.head.CFrame = CFrame.new(base + Vector3.new(0, height + ball / 2, 0))
+	bed.head.CFrame = base * CFrame.new(0, height + ball / 2, 0)
 	bed.head.Color = PLANT_COLOURS[seedId] or PLANT_COLOURS.sprout
 	bed.head.Material = if ready then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	bed.stem.Transparency = if seed then 0 else 1
@@ -206,7 +206,7 @@ end
 local function addBed(yard: Yard, plot: number, owner: Player)
 	local column = (plot - 1) % #BED_X + 1
 	local row = (plot - 1) // #BED_X + 1
-	local position = origin + Vector3.new(yard.x + BED_X[column], 0.4, BED_Z[row])
+	local position = yard.place * CFrame.new(BED_X[column], 0.4, BED_Z[row])
 	local soil = block(yard.folder, "Bed" .. plot, Vector3.new(5, 0.6, 5), position, Color3.fromRGB(105, 70, 45))
 	local stem = block(soil, "Stem", Vector3.one, position, Color3.fromRGB(70, 130, 60))
 	local head = block(soil, "Head", Vector3.one, position, PLANT_COLOURS.sprout)
@@ -279,13 +279,10 @@ function FarmYard.start()
 		return
 	end
 	started = true
-	local rustwood = Cities.byId.rustwood
-	origin = if rustwood then rustwood.origin else Vector3.zero
-
 	local parent = Instance.new("Folder")
 	parent.Name = "Yards"
 	parent.Parent = Workspace
-	for index = 1, #YARD_X do
+	for index = 1, YARDS do
 		yards[index] = buildYard(index, parent)
 	end
 
