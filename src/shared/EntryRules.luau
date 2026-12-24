@@ -7,6 +7,23 @@ local EntryRules = {}
 -- The higher of Craft and Street level needed to work in each city.
 EntryRules.LEVEL = table.freeze({ rustwood = 1, maple = 4, neon = 12, goldcrest = 20 })
 
+-- One game day in real seconds (the same length as the day in DayCycle).
+EntryRules.DAY = 1440
+
+function EntryRules.day(seconds: number): number
+	return math.floor(seconds / EntryRules.DAY)
+end
+
+-- The one lucky try somebody has at one client each game day. `tries` remembers the day of the
+-- last try per key, `roll` is 0 up to 1. True: the client gives it a go.
+function EntryRules.tryLuck(tries: { [string]: number }, key: string, day: number, roll: number, reputation: number): boolean
+	if tries[key] == day then
+		return false
+	end
+	tries[key] = day
+	return roll < EntryRules.luckyChance(reputation)
+end
+
 function EntryRules.mayWork(city: string, craftLevel: number, streetLevel: number): boolean
 	local need = (EntryRules.LEVEL :: { [string]: number })[city]
 	if not need then

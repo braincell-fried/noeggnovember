@@ -40,4 +40,26 @@ for _, quest in Quests.list do
 	end
 end
 
+-- The lucky break: one try per client and game day, 10% (15% at reputation 80 and up).
+check("a game day is 24 minutes", Entry.DAY == 1440 and Entry.day(0) == 0 and Entry.day(1439.9) == 0 and Entry.day(1440) == 1)
+local tries: { [string]: number } = {}
+check("first try can win", Entry.tryLuck(tries, "1:gold_baron", 0, 0.05, 50))
+check("no second try the same day", not Entry.tryLuck(tries, "1:gold_baron", 0, 0, 50))
+check("another client has its own try", Entry.tryLuck(tries, "1:gold_max", 0, 0.05, 50))
+check("another player has their own try", Entry.tryLuck(tries, "2:gold_baron", 0, 0.05, 50))
+check("a new day, a new try", Entry.tryLuck(tries, "1:gold_baron", 1, 0.05, 50))
+check("a lost try is used up too", not Entry.tryLuck(tries, "3:gold_baron", 0, 0.5, 50) and not Entry.tryLuck(tries, "3:gold_baron", 0, 0, 50))
+check("the edge", not Entry.tryLuck({}, "a", 0, 0.10, 50) and Entry.tryLuck({}, "a", 0, 0.0999, 50) and Entry.tryLuck({}, "a", 0, 0.12, 80))
+
+math.randomseed(11)
+for _, case in { { 50, 0.10 }, { 80, 0.15 } } do
+	local won = 0
+	for i = 1, 20000 do
+		if Entry.tryLuck({}, "x", 0, math.random(), case[1]) then
+			won += 1
+		end
+	end
+	check(string.format("chance %.3f at reputation %d", won / 20000, case[1]), math.abs(won / 20000 - case[2]) < 0.008)
+end
+
 print(string.format("%d passed, %d failed", passed, failed))

@@ -277,7 +277,7 @@ beside("plot", "Westfield Plot", 250, 1750)
 beside("plot", "Ringside Acre", 1750, 2330)
 beside("plot", "Goldcrest Gate", 3290, 1650)
 beside("wash", "Splash Palace (closed)", 1700, 1480)
-beside("wash", "Old Suds Station", 1530, 2210)
+beside("wash", "Old Suds Station", 1430, 2230)
 beside("wash", "The Rusty Brush", 2620, 2300)
 beside("wash", "Bubble Barn", 230, 2250)
 

@@ -73,6 +73,8 @@ local lots: { Lot } = {
 			size = Vector3.new(0.9, 0.9, 0.9),
 		},
 		lines = {
+			tooSmall = { "Big Dave hands the truck keys to grown-ups. Grow up a bit, champ." },
+			lucky = { "Big Dave likes your face. One go, $PRICE. Don't make Big Dave regret it." },
 			offer = { "Big Dave here. My truck smells like gym socks and regret. Fix it?" },
 			morning = { "Morning! The truck still smells of gym socks, but it's an honest smell. $PRICE to freshen it?" },
 			night = { "Late one? In the dark the truck smells of gym socks and regret. $PRICE to fix it?" },
@@ -109,6 +111,8 @@ local lots: { Lot } = {
 			size = Vector3.new(1.2, 1.5, 0.6),
 		},
 		lines = {
+			tooSmall = { "Not yet, dear. You still hold a sponge like a sandwich." },
+			lucky = { "You remind me of my nephew. One try, dear, for $PRICE and a biscuit." },
 			offer = { "Oh, a car cleaner! A pigeon family has moved in. $PRICE to evict them?" },
 			morning = { "Good morning, dear! The birds are up, and so is the dust on my car. $PRICE for the works?" },
 			night = { "Goodness, it's dark out. Put the lamp on, dear, and mind the hedgehog. $PRICE for the car?" },
@@ -143,6 +147,8 @@ local lots: { Lot } = {
 			size = Vector3.new(1.6, 0.5, 1.2),
 		},
 		lines = {
+			tooSmall = { "My car needs a grown-up. You look like you still need snacks." },
+			lucky = { "The kids like you, and they like nobody. One go for $PRICE?" },
 			offer = { "My kids finger-painted the car. With ketchup. Can you save it?" },
 			morning = { "Morning! The kids are still asleep, so keep your voice down. $PRICE to rescue the car?" },
 			night = { "The kids are in bed and I can finally hear myself think. $PRICE to rescue the car?" },
@@ -226,6 +232,8 @@ local lots: { Lot } = {
 			size = Vector3.new(1, 2, 1),
 		},
 		lines = {
+			tooSmall = { "This supercar has standards. You have a bucket." },
+			lucky = { "I am feeling dangerously generous. One trial, $PRICE. Do not breathe on the gold." },
 			offer = { "The supercar needs to sparkle. Do not breathe on it too hard." },
 			morning = { "Morning. The supercar slept under a cover, so please mind the dew. $PRICE, and do not breathe." },
 			night = { "Night detailing? How very mysterious. The supercar will sparkle beautifully in the dark. $PRICE." },
@@ -262,6 +270,8 @@ local lots: { Lot } = {
 		fair = 140,
 		item = { name = "golden blender", value = 130, color = Color3.fromRGB(235, 200, 80), size = Vector3.new(1, 1.6, 1) },
 		lines = {
+			tooSmall = { "Oh honey, the book club would talk. Come back with more practice." },
+			lucky = { "My book club cancelled, so I'm feeling wild. One try for $PRICE?" },
 			offer = { "Rosa gave me your number! I've labelled every stain on my minivan. All 212." },
 			morning = { "Morning! I've labelled today's stains: Breakfast, Breakfast Two and Toast. $PRICE to clear them?" },
 			night = { "It's night, so I've labelled the dark. Stain 1: invisible. Stain 2: still there. $PRICE." },
@@ -291,6 +301,8 @@ local lots: { Lot } = {
 		fair = 180,
 		item = { name = "trophy gnome", value = 160, color = Color3.fromRGB(230, 80, 70), size = Vector3.new(1, 1.8, 1) },
 		lines = {
+			tooSmall = { "I've seen better technique on a wet dog. Level up, pal." },
+			lucky = { "I lost a bet with myself. You get one go: $PRICE." },
 			offer = { "My truck is covered in grass clippings. It's basically a salad. Help." },
 			morning = { "Morning! I've been mowing since sunrise. $PRICE to get the clippings off my truck?" },
 			night = { "It's too dark to see my truck, but I can still smell the salad on it. $PRICE to clear it off?" },
@@ -320,6 +332,8 @@ local lots: { Lot } = {
 		fair = 120,
 		item = { name = "cuckoo clock", value = 110, color = Color3.fromRGB(120, 75, 40), size = Vector3.new(1.2, 1.6, 0.6) },
 		lines = {
+			tooSmall = { "My gnomes have reviewed your application. It's a no. For now." },
+			lucky = { "The gnomes voted seven to five. You're in, once, for $PRICE." },
 			offer = { "My car has a sticky situation. I honked with a waffle. Can you help?" },
 			morning = { "Morning, young one! I had my waffle at dawn, and the car had its share. $PRICE to wipe it?" },
 			night = { "Still up, are you? So am I. My car has a sticky situation after dark. $PRICE and tea?" },
@@ -350,6 +364,8 @@ local lots: { Lot } = {
 		item = { name = "giant gold tooth", value = 220, color = Color3.fromRGB(240, 205, 70), size = Vector3.new(1.2, 1.6, 1.2) },
 		needs = { track = "craft", level = 4 },
 		lines = {
+			tooSmall = { "I only hire people with a certificate. Or at least a bigger bucket." },
+			lucky = { "My usual cleaner has the hiccups. Fill in once? $PRICE." },
 			offer = { "I'm a dentist. I want my car whiter than a teeth advert. Can you do it?" },
 			morning = { "Good morning! Smile. My car should too, but morning light shows every spot. $PRICE?" },
 			night = { "A late appointment! My car needs whitening even in the dark. $PRICE, and it'll shine like a smile." },
@@ -380,6 +396,8 @@ local lots: { Lot } = {
 		item = { name = "flaming helmet", value = 230, color = Color3.fromRGB(235, 90, 40), size = Vector3.new(1.4, 1.2, 1.4) },
 		needs = { track = "street", level = 4 },
 		lines = {
+			tooSmall = { "Sweetie, I bake for professionals only. Practise a bit more." },
+			lucky = { "I've had three cupcakes and I believe in everyone. One go, $PRICE!" },
 			offer = { "Lucky's cousin says you're trouble. Good. My sidecar's filthy." },
 			morning = { "Morning! My motor's been running since dawn, and so has the mud. $PRICE for a wash?" },
 			night = { "Late ride, eh? Lights on, engine humming, and my car still wants a wash. $PRICE, love." },
@@ -425,6 +443,8 @@ local lots: { Lot } = {
 		fair = 380,
 		item = { name = "diamond headphones", value = 340, color = Color3.fromRGB(180, 240, 255), size = Vector3.new(1.4, 1.2, 0.8) },
 		lines = {
+			tooSmall = { "No name, no list, no wash. Come back when you're famous." },
+			lucky = { "The vibe says yes. One set, one car, $PRICE. Don't drop the beat." },
 			offer = { "Yo yo! My ride is covered in glitter. Too much, even for me. Fix-fix-fix it!" },
 			morning = { "Yo, morning! The sun's up, but the party's still on in my head. $PRICE to lose the glitter?" },
 			night = { "Night shift, crew! Neon everywhere and glitter on everything. $PRICE, let's make it sparkle!" },
@@ -454,6 +474,8 @@ local lots: { Lot } = {
 		fair = 320,
 		item = { name = "golden surfboard", value = 290, color = Color3.fromRGB(240, 200, 70), size = Vector3.new(0.4, 3, 1) },
 		lines = {
+			tooSmall = { "This van has seen every beach. It deserves more than a beginner." },
+			lucky = { "The tide is right and so is my mood. One try for $PRICE?" },
 			offer = { "Dude, there's a whole beach in my van. I found a crab. He pays rent now." },
 			morning = { "Morning, dude! The waves are calling, but my van is still full of sand. $PRICE to rinse it?" },
 			night = { "Late surf, dude! The moon's up, the waves glow, and my van is still gritty. $PRICE." },
@@ -483,6 +505,8 @@ local lots: { Lot } = {
 		fair = 460,
 		item = { name = "silver ice cream scoop", value = 410, color = Color3.fromRGB(210, 215, 225), size = Vector3.new(0.6, 1.8, 0.6) },
 		lines = {
+			tooSmall = { "My car is a work of art. You are still doing finger painting." },
+			lucky = { "A pigeon just saluted you. That's a sign. One go, $PRICE." },
 			offer = { "Mamma mia! Forty flavours melted on my ice cream van. Can you save it?" },
 			morning = { "Buongiorno! The first gelato is melting already. $PRICE to clean the van before the queue?" },
 			night = { "Late scoops, eh? Neon lights, sticky fingers and a van covered in sprinkles. $PRICE?" },
@@ -513,6 +537,8 @@ local lots: { Lot } = {
 		item = { name = "crystal sunglasses", value = 610, color = Color3.fromRGB(160, 230, 255), size = Vector3.new(1.4, 0.5, 0.6) },
 		needs = { track = "craft", level = 9 },
 		lines = {
+			tooSmall = { "Darling, I don't let amateurs near the paint. Get some experience." },
+			lucky = { "My horoscope said 'take a silly risk'. You're it. $PRICE, one time." },
 			offer = { "My convertible looks SO last Tuesday. Make it shine like a magazine cover." },
 			morning = { "Morning, darling. The sun is up and my convertible is not yet camera-ready. $PRICE, quickly." },
 			night = { "After dark? Divine. The neon sparkles in my reflection, but my car still needs a shine. $PRICE." },
@@ -543,6 +569,8 @@ local lots: { Lot } = {
 		item = { name = "pirate treasure map", value = 560, color = Color3.fromRGB(225, 200, 140), size = Vector3.new(1.6, 0.3, 1.2) },
 		needs = { track = "street", level = 9 },
 		lines = {
+			tooSmall = { "Kid, I've got underwear with more experience than you." },
+			lucky = { "I was young and soapy once. One shot, $PRICE. Don't blow it." },
 			offer = { "Arr, word is ye be a slippery one. Scrub me land-ship, matey!" },
 			morning = { "Ahoy at dawn! The salt's still on me land-ship. $PRICE to scrub it, matey?" },
 			night = { "Night watch, matey! The stars are out and so is the mud. $PRICE to chase it off." },
@@ -588,6 +616,8 @@ local lots: { Lot } = {
 		fair = 1200,
 		item = { name = "jewelled biscuit tin", value = 1080, color = Color3.fromRGB(150, 40, 70), size = Vector3.new(1.8, 1.4, 1.8) },
 		lines = {
+			tooSmall = { "The Baron does not employ persons without a reputation. Shoo, politely." },
+			lucky = { "The Baron is bored. Amuse him: one trial, $PRICE." },
 			offer = { "My limousine has crumbs from 1998. Remove them. Gently. They have history." },
 			morning = { "Good morning. The limousine is sulking about the dew. $PRICE, and do mind the crumbs." },
 			night = { "Working late? Very well. The crumbs from 1998 are hard to see by night. $PRICE, kindly." },
@@ -617,6 +647,8 @@ local lots: { Lot } = {
 		fair = 1500,
 		item = { name = "singing golden harp", value = 1350, color = Color3.fromRGB(240, 200, 80), size = Vector3.new(1, 2.6, 1) },
 		lines = {
+			tooSmall = { "Oh no, no, no. My car only meets people who have references." },
+			lucky = { "How delightfully scruffy you are. One little try, for $PRICE?" },
 			offer = { "Daaarling! My chariot is DUUUSTY! Save it before my matinee!" },
 			morning = { "Darling, it's MORNING! My chariot has dew and drama. $PRICE to bring back the sparkle?" },
 			night = { "Night! The matinee was a triumph and my chariot is still DUSTY. $PRICE, darling, quickly." },
@@ -646,6 +678,8 @@ local lots: { Lot } = {
 		fair = 1900,
 		item = { name = "solid gold robot", value = 1710, color = Color3.fromRGB(240, 195, 60), size = Vector3.new(1.2, 2, 1) },
 		lines = {
+			tooSmall = { "Come back when your sponge has a trophy." },
+			lucky = { "I like an underdog. Mine is called Biscuit. One go, $PRICE." },
 			offer = { "I built an app that reminds you your car is dirty. It won't stop screaming." },
 			morning = { "Good morning! My app says it's morning and my car is dusty. Thanks, app. $PRICE to calm it down?" },
 			night = { "Night! My app says cars get dirtier after dark. Is that true? $PRICE to find out." },
@@ -676,6 +710,8 @@ local lots: { Lot } = {
 		item = { name = "royal tiara", value = 2250, color = Color3.fromRGB(250, 220, 120), size = Vector3.new(1.6, 0.9, 1.6) },
 		needs = { track = "craft", level = 15 },
 		lines = {
+			tooSmall = { "One does not hand the royal fender to a newcomer. Return when seasoned." },
+			lucky = { "One is feeling reckless. You may attempt it once, for $PRICE." },
 			offer = { "The Gala is near. My carriage must sparkle enough to blind a swan." },
 			morning = { "Good morning. The Gala is in six hours and my carriage looks like a stable. $PRICE, quickly." },
 			night = { "A night visit? How thrilling. Even candlelight needs a clean carriage. $PRICE, if you please." },
@@ -706,6 +742,8 @@ local lots: { Lot } = {
 		item = { name = "enchanted top hat", value = 1980, color = Color3.fromRGB(30, 25, 45), size = Vector3.new(1.6, 1.6, 1.6) },
 		needs = { track = "street", level = 15 },
 		lines = {
+			tooSmall = { "I have a very large car and very little patience. Practise elsewhere." },
+			lucky = { "My butler dared me. One wash, $PRICE, and not a word to him." },
 			offer = { "I made the dirt vanish! ...No, it's still there. Make it vanish for real." },
 			morning = { "Morning! Gerald the rabbit has already chewed the wax. $PRICE to put the shine back?" },
 			night = { "Gerald is asleep and I'm not. The car needs shining even after dark. $PRICE, please." },

@@ -24,6 +24,7 @@ local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
 local DayCycle = require(ReplicatedStorage.Shared.DayCycle)
+local EntryRules = require(ReplicatedStorage.Shared.EntryRules)
 local Pricing = require(ReplicatedStorage.Shared.Pricing)
 local Progress = require(ReplicatedStorage.Shared.Progress)
 local SaveTypes = require(ReplicatedStorage.Shared.SaveTypes)
@@ -116,6 +117,7 @@ local ClientService = {}
 
 local clients: { [string]: Client } = {}
 local job: Job? = nil
+local tries: { [string]: number } = {} -- the game day of each lucky try, by user and client
 local hooks: Hooks? = nil
 type FinishedListener = (
 	clientId: string,
@@ -365,8 +367,14 @@ end
 
 -- Starting a job -----------------------------------------------------------
 
+-- Is this player below the level of the client's city?
+local function tooSmallFor(client: Client, player: Player): boolean
+	return not EntryRules.mayWork(client.data.city, Growth.levelOf(player, "craft"), Growth.levelOf(player, "street"))
+end
+
 -- Why this client will not take a new job from this player right now, or nil if they will.
-local function refusalFor(client: Client, player: Player): string?
+-- A lucky trial overlooks the city's level and the client's own needs, nothing else.
+local function refusalFor(client: Client, player: Player, trial: boolean?): string?
 	local h = hooks
 	if not h then
 		return "..."
@@ -379,7 +387,10 @@ local function refusalFor(client: Client, player: Player): string?
 	local needs = client.data.needs
 	if availability == "early" then
 		return line(client, "early")
-	elseif needs and Growth.levelOf(player, needs.track) < needs.level then
+	elseif not trial and tooSmallFor(client, player) then
+		local need = (EntryRules.LEVEL :: { [string]: number })[client.data.city]
+		return string.format("%s (Craft or Street level %d needed)", line(client, "tooSmall"), need)
+	elseif not trial and needs and Growth.levelOf(player, needs.track) < needs.level then
 		return string.format(
 			"%s (%s level %d needed)",
 			line(client, "locked"),
@@ -400,12 +411,12 @@ local function refusalFor(client: Client, player: Player): string?
 	return nil
 end
 
-local function accept(client: Client, player: Player, price: number)
+local function accept(client: Client, player: Player, price: number, trial: boolean?)
 	-- Everything is checked again: the dialog may have been open for a while.
 	if not PlayerUtil.isNear(player, client.record.doorstep.Position, Config.HANDOVER_DISTANCE) then
 		return
 	end
-	local refusal = refusalFor(client, player)
+	local refusal = refusalFor(client, player, trial)
 	if refusal then
 		tell(client, player, refusal)
 		return
@@ -454,7 +465,29 @@ local function accept(client: Client, player: Player, price: number)
 	end
 end
 
+-- One job for half the fair price, with nothing to quote.
+local function offerTrial(client: Client, player: Player)
+	local price = EntryRules.trialPrice(client.data.fair or 0)
+	DialogService.ask(player, {
+		speaker = client.data.name,
+		text = (string.gsub(line(client, "lucky"), "%$PRICE", "$" .. price)),
+		options = { string.format("Try it ($%d)", price), "Not now" },
+	}, function(choice)
+		if choice == 1 then
+			accept(client, player, price, true)
+		end
+	end)
+end
+
 local function offer(client: Client, player: Player)
+	-- The lucky break. Only asked when nothing else stands in the way, so no try is wasted.
+	if client.data.kind == "client" and tooSmallFor(client, player) and not refusalFor(client, player, true) then
+		local key = player.UserId .. ":" .. client.data.id
+		if EntryRules.tryLuck(tries, key, EntryRules.day(os.clock()), math.random(), Company.reputation()) then
+			offerTrial(client, player)
+			return
+		end
+	end
 	local refusal = refusalFor(client, player)
 	if refusal then
 		tell(client, player, refusal)

@@ -21,6 +21,7 @@ local BookingRules = require(ReplicatedStorage.Shared.BookingRules)
 local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local Config = require(ReplicatedStorage.Shared.Config)
+local EntryRules = require(ReplicatedStorage.Shared.EntryRules)
 local SaveTypes = require(ReplicatedStorage.Shared.SaveTypes)
 
 type Call = {
@@ -99,7 +100,9 @@ local function ring(player: Player, data: SaveTypes.SaveData)
 			track = if needs then needs.track else nil,
 			level = if needs then needs.level else nil,
 		}
-		if not BookingRules.canReach(facts, need) or (heated and lot.id ~= "victor") then
+		-- Nobody rings from a city whose doors are still shut to you.
+		local shut = not EntryRules.mayWork(lot.city, facts.craftLevel, facts.streetLevel)
+		if shut or not BookingRules.canReach(facts, need) or (heated and lot.id ~= "victor") then
 			continue
 		end
 		if (data.regulars[lot.id] or 0) >= 1 then
