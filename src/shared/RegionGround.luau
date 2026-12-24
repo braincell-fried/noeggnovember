@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Ground height, road heights and surface of the region. Numbers only (no engine calls).
 --   * Road heights follow the hills but never climb more than about 11 in 100, and crossings agree.
 --   * The ground is cut down to the roads, sinks into the water with a walkable bank, and is
@@ -8,10 +9,11 @@
 
 local Region = require("./Region")
 local Unpack = require("./Unpack")
+local Countryside = require("./Countryside")
 
 local Data: { heights: { string }, pads: string } = require("./GroundData") :: any
 
-export type Surface = "grass" | "dry" | "sand" | "rock" | "mud"
+export type Surface = "grass" | "dry" | "sand" | "rock" | "mud" | "leaf"
 
 local RegionGround = {}
 
@@ -184,8 +186,7 @@ local ground: buffer? = nil -- f32: ground height without pads
 local water: buffer? = nil -- f32: signed distance to water
 local flags: buffer? = nil -- u8: what the surface is made of
 
-local SAND, MUD, DRY = 1, 2, 3
-
+local SAND, MUD = 1, 2
 
 -- Calls fill(index) for every grid node inside the polygon.
 local function scan(P: { Region.Point }, fill: (number) -> ())
@@ -357,16 +358,6 @@ local function build(): (buffer, buffer, buffer)
 			buffer.writeu8(f, i, kind)
 		end
 	end
-	-- farm fields between the cities (map x, y, width, depth)
-	for _, r in {
-		{ 2510, 200, 200, 170 }, { 1220, 240, 160, 130 }, { 200, 360, 170, 130 }, { 1760, 300, 190, 140 },
-		{ 1520, 1500, 210, 170 }, { 1760, 1190, 220, 180 }, { 1050, 1900, 280, 210 }, { 320, 2030, 290, 170 },
-		{ 2740, 2010, 270, 160 }, { 3200, 2020, 170, 220 }, { 3440, 2050, 250, 180 }, { 1960, 2500, 190, 140 },
-		{ 150, 3880, 230, 190 }, { 1050, 4050, 260, 210 }, { 1960, 3900, 210, 130 },
-	} do
-		local x, z, hw, hd = r[1] - 760, r[2] - 2900, r[3] / 2, r[4] / 2
-		scan({ { x = x - hw, z = z - hd }, { x = x + hw, z = z - hd }, { x = x + hw, z = z + hd }, { x = x - hw, z = z + hd } }, paint(DRY))
-	end
 	scan(Region.cities.rustwood.border, paint(MUD))
 	scan(Region.cities.neon.border, paint(SAND))
 	scan(Region.beach, paint(SAND))
@@ -527,17 +518,19 @@ function RegionGround.standing(x: number, z: number): number
 			return walk
 		end
 	end
-	return RegionGround.height(x, z)
+	local y = RegionGround.column(x, z)
+	return y
 end
 
--- What the ground is made of here.
+-- What the bare ground is made of here, without what grows on the fields.
 function RegionGround.surface(x: number, z: number): Surface
 	local g, wet, f = ready()
 	if sample(wet, x, z) < 12 then
 		return "sand"
 	end
 	local y = sample(g, x, z)
-	if math.abs(sample(g, x + 6, z) - y) > 3 or math.abs(sample(g, x, z + 6) - y) > 3 then
+	-- only real cliffs are bare; the cuttings beside the roads stay green
+	if math.abs(sample(g, x + 6, z) - y) > 4.4 or math.abs(sample(g, x, z + 6) - y) > 4.4 then
 		return "rock"
 	end
 	local ix = math.clamp(math.floor((x - MIN_X) / CELL + 0.5), 0, NX - 1)
@@ -545,12 +538,34 @@ function RegionGround.surface(x: number, z: number): Surface
 	local kind = buffer.readu8(f, iz * NX + ix)
 	if kind == SAND then
 		return "sand"
-	elseif kind == MUD then
-		return "mud"
-	elseif kind == DRY or (y > 20 and x > 1400) or y > 40 then
+	end
+	local patch = Countryside.noise(x, z, 46)
+	if kind == MUD then
+		-- Rustwood: worn earth, straw and the odd bit of green
+		return if patch < 0.4 then "mud" elseif patch < 0.64 then "dry" else "grass"
+	elseif y > 40 or (y > 20 and x > 1400 and patch > 0.4) then
 		return "dry"
 	end
 	return "grass"
+end
+
+-- Everything about one spot of open ground: its height with what grows there, its surface, and
+-- how far it is outside the flat strip of the nearest road (below 0: on the strip).
+function RegionGround.column(x: number, z: number): (number, Surface, number)
+	local g, wet = ready()
+	local y, outside = shape(x, z, sample(g, x, z))
+	if outside <= 0 then
+		return y, "mud", outside
+	end
+	local pad, strength = padAt(x, z)
+	y += (pad - y) * strength * smooth(outside / 2)
+	if strength == 0 then
+		local grows, rise = Countryside.cover(x, z, math.min(outside, sample(wet, x, z) - 4))
+		if grows then
+			return y + rise, grows :: any, outside
+		end
+	end
+	return y, RegionGround.surface(x, z), outside
 end
 
 return RegionGround

@@ -14,13 +14,15 @@ local Region = require(Shared.Region)
 local TreeShape = require(Shared.TreeShape)
 local CityPen = require(script.Parent.CityPen)
 local CityHouses = require(script.Parent.CityHouses)
+local Pace = require(script.Parent.Pace)
 
 type Building = CityPlan.Building
 type Pen = CityPen.Pen
 local box, wedge, pillar, ball = CityPen.box, CityPen.wedge, CityPen.pillar, CityPen.ball
 
-local NEAR = 600 -- built before build() returns, with all of Rustwood
-local SLICE = 0.0015 -- seconds of work per frame for the rest
+local NEAR = 600 -- this and all of Rustwood is built before build() returns
+local FIRST_SLICE = 0.004 -- seconds of work per frame for that
+local SLICE = 0.0015 -- and for the rest
 local CELL = 64 -- studs per Model, for streaming
 
 local rgb = Color3.fromRGB
@@ -68,6 +70,28 @@ local function flats(pen: Pen, b: Building, roll: () -> number, kind: number)
 	end
 end
 
+----------------------------------------------------------------------- barns: a big red one with a silo and hay
+
+local function barn(pen: Pen, b: Building, roll: () -> number)
+	local walls = { rgb(178, 62, 50), rgb(156, 74, 58), rgb(196, 176, 148) }
+	local wall = walls[math.floor(roll() * #walls) % #walls + 1]
+	local white, roof = rgb(244, 238, 226), rgb(104, 100, 112)
+	local x1, hd, H = b.w / 2 - 9, b.d / 2 - 1, 10
+	local x0 = -b.w / 2 + 0.5
+	local middle, half = (x0 + x1) / 2, (x1 - x0) / 2 + 0.6
+	box(pen, "Walls", x0, x1, -0.8, H, -hd, hd, wall, M.WoodPlanks, true)
+	-- the ridge runs front to back, so the road sees the pointed end
+	wedge(pen, "Roof", middle - half / 2, H, 0, hd * 2 + 1.4, 7, half, PI / 2, roof, M.CorrodedMetal, true)
+	wedge(pen, "Roof", middle + half / 2, H, 0, hd * 2 + 1.4, 7, half, -PI / 2, roof, M.CorrodedMetal, true)
+	box(pen, "Door", middle - 4, middle + 4, -0.2, 7.6, -hd - 0.3, -hd + 0.1, white, M.WoodPlanks)
+	box(pen, "Loft", middle - 1.6, middle + 1.6, 10.4, 13.4, -hd - 0.9, -hd + 0.1, white, M.WoodPlanks)
+	pillar(pen, "Silo", b.w / 2 - 4.4, -0.8, 17, 1, 7, rgb(206, 208, 212), M.Metal, true)
+	ball(pen, "SiloTop", b.w / 2 - 4.4, 17, 1, 7, rgb(170, 174, 182), M.Metal)
+	for _, z in { -hd + 1, -hd + 4 } do
+		box(pen, "Hay", x1 + 0.6, x1 + 4.2, -0.2, 2.6, z - 1.2, z + 1.2, rgb(222, 186, 92), M.Fabric, true)
+	end
+end
+
 ----------------------------------------------------------------------- towers
 
 type Tower = {
@@ -75,6 +99,7 @@ type Tower = {
 	hw: number, hd: number, h: number,
 	shaft: Color3, shaftMat: Enum.Material,
 	glow: Color3, glowMat: Enum.Material, thick: number, -- the bands
+	shop: Color3, shopMat: Enum.Material, -- the windows of the ground floor
 }
 
 local function shaft(t: Tower, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number)
@@ -92,10 +117,17 @@ local function bands(t: Tower, x0: number, x1: number, y0: number, y1: number, z
 	end
 end
 
--- The glass front of the ground floor.
-local function lobby(t: Tower, x0: number, x1: number, z: number)
-	local middle, half = (x0 + x1) / 2, (x1 - x0) * 0.35
-	box(t.pen, "Door", middle - half, middle + half, -0.2, 7.5, z - 0.2, z + 0.1, rgb(128, 196, 228), M.Glass)
+-- The ground floor: lit shop windows all the way round, a dark door and a glowing canopy.
+-- Only along the front if there is no back wall `z1`.
+local function lobby(t: Tower, x0: number, x1: number, z: number, z1: number?)
+	local middle, half = (x0 + x1) / 2, (x1 - x0) / 2
+	if z1 then
+		box(t.pen, "Shop", x0 - 0.25, x1 + 0.25, 1.2, 8, z - 0.25, z1 + 0.25, t.shop, t.shopMat)
+	else
+		box(t.pen, "Shop", x0 + 1, x1 - 1, 1.2, 8, z - 0.25, z + 0.3, t.shop, t.shopMat)
+	end
+	box(t.pen, "Door", middle - 2.6, middle + 2.6, -0.2, 7.4, z - 0.5, z + 0.1, DARK, M.Metal)
+	box(t.pen, "Canopy", middle - half * 0.6, middle + half * 0.6, 8.2, 9.4, z - 0.8, z + 0.1, t.glow, t.glowMat)
 end
 
 local TOWERS: { (Tower) -> () } = {
@@ -104,11 +136,11 @@ local TOWERS: { (Tower) -> () } = {
 		shaft(t, -w, w, -0.8, h * 0.5, -d, d)
 		shaft(t, -w * 0.74, w * 0.74, h * 0.5, h * 0.8, -d * 0.74, d * 0.74)
 		shaft(t, -w * 0.48, w * 0.48, h * 0.8, h, -d * 0.48, d * 0.48)
-		bands(t, -w, w, 6, h * 0.5 + 1, -d, d, 3)
+		bands(t, -w, w, 8, h * 0.5 + 1, -d, d, 2)
 		bands(t, -w * 0.74, w * 0.74, h * 0.5, h * 0.8 + 1, -d * 0.74, d * 0.74, 2)
 		bands(t, -w * 0.48, w * 0.48, h * 0.8, h + 1, -d * 0.48, d * 0.48, 1)
 		box(t.pen, "Cap", -w * 0.2, w * 0.2, h, h + 4, -d * 0.2, d * 0.2, t.glow, t.glowMat)
-		lobby(t, -t.hw * 0.65, t.hw * 0.65, -t.hd)
+		lobby(t, -t.hw, t.hw, -t.hd, t.hd)
 	end,
 	function(t) -- a crown of four fins
 		local w, d, h = t.hw, t.hd, t.h
@@ -120,16 +152,16 @@ local TOWERS: { (Tower) -> () } = {
 				box(t.pen, "Fin", x * w - 1.4, x * w + 1.4, h * 0.84, h + 5, z * d - 1.4, z * d + 1.4, t.shaft:Lerp(t.glow, 0.35), M.Metal)
 			end
 		end
-		lobby(t, -t.hw * 0.65, t.hw * 0.65, -t.hd)
+		lobby(t, -t.hw, t.hw, -t.hd, t.hd)
 	end,
 	function(t) -- antenna and beacon
 		local w, d, h = t.hw, t.hd, t.h
 		shaft(t, -w, w, -0.8, h, -d, d)
-		bands(t, -w, w, 6, h, -d, d, 6)
+		bands(t, -w, w, 8, h, -d, d, 5)
 		box(t.pen, "Cap", -w * 0.55, w * 0.55, h, h + 3, -d * 0.55, d * 0.55, t.shaft, t.shaftMat, true)
 		pillar(t.pen, "Antenna", 0, h + 3, h * 1.12 + 6, 0, 1, rgb(200, 205, 220), M.Metal)
 		ball(t.pen, "Beacon", 0, h * 1.12 + 6, 0, 2.2, rgb(255, 70, 80), M.Neon)
-		lobby(t, -t.hw * 0.65, t.hw * 0.65, -t.hd)
+		lobby(t, -t.hw, t.hw, -t.hd, t.hd)
 	end,
 	function(t) -- one end is round
 		local w, d, h = t.hw, t.hd, t.h
@@ -137,13 +169,13 @@ local TOWERS: { (Tower) -> () } = {
 		local x = w - r
 		shaft(t, -w, x, -0.8, h, -r, r)
 		pillar(t.pen, "Walls", x, -0.8, h, 0, r * 2, t.shaft, t.shaftMat, true)
-		for i = 1, 4 do
-			local y = 6 + (h - 6) * i / 4.5
+		for i = 1, 3 do
+			local y = 8 + (h - 8) * i / 3.5
 			box(t.pen, "Band", -w - 0.2, x, y, y + t.thick, -r - 0.2, r + 0.2, t.glow, t.glowMat)
 			pillar(t.pen, "Band", x, y, y + t.thick, 0, r * 2 + 0.4, t.glow, t.glowMat)
 		end
 		pillar(t.pen, "Cap", x, h, h + 2.5, 0, r * 1.3, t.glow, t.glowMat)
-		lobby(t, -w * 0.85, x - 1, -r)
+		lobby(t, -w, x, -r)
 	end,
 	function(t) -- twins with a skybridge
 		local w, d, h = t.hw, t.hd * 0.85, t.h
@@ -155,7 +187,7 @@ local TOWERS: { (Tower) -> () } = {
 			box(t.pen, "Cap", side[1] + 2, side[2] - 2, top, top + 2.5, -d + 2, d - 2, t.glow, t.glowMat)
 		end
 		box(t.pen, "Bridge", -gap - 0.5, gap + 0.5, h * 0.55, h * 0.55 + 5, -d * 0.45, d * 0.45, t.glow, t.glowMat)
-		lobby(t, -w * 0.85, -gap - 1, -d)
+		lobby(t, -w, w, -d)
 	end,
 	function(t) -- a thin glass slab with upright fins on a podium
 		local w, d, h = t.hw, t.hd, t.h
@@ -168,7 +200,7 @@ local TOWERS: { (Tower) -> () } = {
 		end
 		bands(t, -w * 0.92, w * 0.92, 10, h, -z, z, 3)
 		box(t.pen, "Sign", -w * 0.5, w * 0.5, h, h + 6, -0.6, 0.6, t.glow, t.glowMat)
-		lobby(t, -t.hw * 0.65, t.hw * 0.65, -t.hd)
+		lobby(t, -t.hw, t.hw, -t.hd, t.hd)
 	end,
 }
 
@@ -191,6 +223,10 @@ local function tower(pen: Pen, b: Building, roll: () -> number, shape: number)
 			else pick({ rgb(255, 88, 196), rgb(76, 228, 255), rgb(184, 116, 255), rgb(255, 212, 116) }),
 		glowMat = if gold then M.Glass else M.Neon,
 		thick = if gold then 2.6 else 1,
+		shop = if gold
+			then rgb(120, 168, 196)
+			else pick({ rgb(206, 150, 92), rgb(96, 170, 190), rgb(190, 112, 166), rgb(204, 176, 120) }),
+		shopMat = if gold then M.Glass else M.Neon,
 	})
 end
 
@@ -210,6 +246,8 @@ function CityBuilder.make(parent: Instance, b: CityPlan.Building): Model
 		CityHouses.draw(pen, b, roll)
 	elseif b.style == "flats" then
 		flats(pen, b, roll, b.seed % 3)
+	elseif b.style == "barn" then
+		barn(pen, b, roll)
 	else
 		tower(pen, b, roll, b.seed % #TOWERS + 1)
 	end
@@ -242,15 +280,21 @@ local TREES: { [string]: (Pen, number, () -> number) -> () } = {
 		ball(pen, "Leaves", 2.6 * s, 6.8 * s, -0.8 * s, 4.2 * s, PINKS[(i + 1) % 3 + 1], M.Grass)
 		ball(pen, "Leaves", -2.4 * s, 7 * s, 0.9 * s, 4.6 * s, PINKS[(i + 2) % 3 + 1], M.Grass)
 	end,
-	-- a fir: two crossed points, so it looks like a triangle from every side
+	-- a fir: three tiers, each smaller and a little lighter than the one below
 	pine = function(pen, s, roll)
 		local leaf = PINES[math.floor(roll() * #PINES) % #PINES + 1]
-		local half, tall = 3.2 * s, 11.5 * s
-		wedge(pen, "Leaves", -half / 2, -0.4, 0, 1.6 * s, tall, half, PI / 2, leaf, LEAVES)
-		wedge(pen, "Leaves", half / 2, -0.4, 0, 1.6 * s, tall, half, -PI / 2, leaf, LEAVES)
-		local other = leaf:Lerp(rgb(20, 50, 40), 0.18)
-		wedge(pen, "Leaves", 0, -0.4, -half / 2, 1.6 * s, tall * 0.92, half, 0, other, LEAVES)
-		wedge(pen, "Leaves", 0, -0.4, half / 2, 1.6 * s, tall * 0.92, half, PI, other, LEAVES)
+		pillar(pen, "Trunk", 0, -0.6, 3 * s, 0, 1.3 * s, BARK, M.Wood, true)
+		for i, tier in { { 2, 5.6, 6.8 }, { 5.2, 8.6, 4.9 }, { 8.2, 11.8, 2.8 } } do
+			pillar(pen, "Leaves", 0, tier[1] * s, tier[2] * s, 0, tier[3] * s, leaf:Lerp(rgb(150, 200, 120), (i - 1) * 0.12), LEAVES)
+		end
+	end,
+	-- a clump of trees grown into one another
+	thicket = function(pen, s, roll)
+		local leaf = GREENS[math.floor(roll() * 3) % 3 + 1]
+		pillar(pen, "Trunk", 0, -0.6, 7 * s, 0, 2 * s, BARK, M.Wood, true)
+		ball(pen, "Leaves", -4.6 * s, 6.6 * s, 1.4 * s, 12 * s, leaf, LEAVES)
+		ball(pen, "Leaves", 4.4 * s, 7.8 * s, 2 * s, 13 * s, leaf:Lerp(rgb(30, 90, 60), 0.25), LEAVES)
+		ball(pen, "Leaves", 0.6 * s, 5.6 * s, -5 * s, 10 * s, leaf:Lerp(rgb(220, 230, 110), 0.18), LEAVES)
 	end,
 	dry = function(pen, s, roll)
 		pillar(pen, "Trunk", 0, -0.6, 7 * s, 0, 1 * s, rgb(126, 104, 82), M.Wood, true)
@@ -295,8 +339,8 @@ end
 
 local started = false
 
--- Builds what is within 600 studs of `near`, and all of Rustwood, before returning. The rest
--- follows in small slices, nearest first.
+-- Builds what is within 600 studs of `near`, and all of Rustwood, then returns; the rest follows.
+-- Nearest first, and always a little per frame.
 function CityBuilder.build(parent: Instance, near: Vector3)
 	if started then
 		return
@@ -345,18 +389,17 @@ function CityBuilder.build(parent: Instance, near: Vector3)
 	table.sort(first, nearer)
 	table.sort(later, nearer)
 
+	local breathe = Pace.new(FIRST_SLICE)
 	for _, entry in first do
 		entry.run()
+		breathe()
 	end
 	task.spawn(function()
 		task.wait()
-		local slice = os.clock()
+		local pause = Pace.new(SLICE)
 		for _, entry in later do
-			if os.clock() - slice > SLICE then
-				task.wait()
-				slice = os.clock()
-			end
 			entry.run()
+			pause()
 		end
 	end)
 end

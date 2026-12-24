@@ -15,12 +15,15 @@ local RegionLots = require(ReplicatedStorage.Shared.RegionLots)
 local RoadPath = require(ReplicatedStorage.Shared.RoadPath)
 local HouseFronts = require(script.Parent.HouseFronts)
 local Interiors = require(script.Parent.Interiors)
+local Pace = require(script.Parent.Pace)
 
 local FRONT_Z = 14 -- local z of the outside of the front wall
 local WALL = 1 -- wall thickness
 local DOOR_X = -4 -- local x of the middle of the doorway
 local DOOR_WIDTH = 5
 local DOOR_HEIGHT = 8
+local BOOT_SLICE = 0.03 -- seconds of work per frame before the game starts
+local FLOOR_LEFT = 120 -- studs of the first floor that stay under the spawn
 -- What the house walls are made of, taking turns along each city.
 local WALL_MATERIALS: { [string]: { Enum.Material } } = {
 	rustwood = { Enum.Material.Brick, Enum.Material.WoodPlanks },
@@ -431,7 +434,7 @@ function WorldBuilder.build(): World
 	folder.Name = "World"
 	folder.Parent = Workspace
 
-	-- Something to stand on for whoever joins before the ground is there. It stays if that fails.
+	-- Something to stand on for whoever joins before the ground is there.
 	local floor = block(folder, "FirstFloor", Vector3.new(2048, 4, 2048), CFrame.new(0, -2.5, 0), Color3.fromRGB(104, 124, 82))
 	floor.Material = Enum.Material.Grass
 
@@ -451,23 +454,29 @@ function WorldBuilder.build(): World
 	end
 
 	-- The heights of the whole region, a little per frame so the server does not freeze.
-	while not RegionGround.prepare(0.01) do
+	while not RegionGround.prepare(BOOT_SLICE) do
 		task.wait()
 	end
 
 	local home = Cities.list[1].id
 	local near = world.cities[home].spawn.Position
-	local grounded = attempt("GroundBuilder", function(builder)
+	local grounded: ((x: number, z: number) -> boolean)? = nil
+	attempt("GroundBuilder", function(builder)
 		builder.build(near)
+		grounded = builder.isReady
 	end)
 	if grounded then
-		floor:Destroy()
+		-- A small piece stays, hidden just under the ground: on a player's device the new
+		-- ground may arrive a moment after the floor goes.
+		floor.Size = Vector3.new(FLOOR_LEFT, 4, FLOOR_LEFT)
+		floor.CFrame = CFrame.new(near.X, near.Y - 2.8, near.Z)
+		floor.CanQuery = false
 	end
 	attempt("RoadBuilder", function(builder)
 		builder.build(folder, near)
 	end)
 	buildEdge(folder)
-	buildCity(world, home, function() end)
+	buildCity(world, home, Pace.new(BOOT_SLICE))
 
 	-- The game starts now; the rest appears while people play, the first city's streets first.
 	task.spawn(function()
@@ -480,6 +489,12 @@ function WorldBuilder.build(): World
 		end
 		for _, city in Cities.list do
 			if city.id ~= home then
+				-- Nobody may travel to a city before its ground is there to land on.
+				local at = world.cities[city.id].arrival
+				local isGround = grounded
+				while isGround and not isGround(at.X, at.Z) do
+					task.wait(0.1)
+				end
 				local ok, why = pcall(buildCity, world, city.id, function()
 					task.wait()
 				end)

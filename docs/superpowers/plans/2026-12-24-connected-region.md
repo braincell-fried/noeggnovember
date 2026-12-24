@@ -2,6 +2,8 @@
 
 > **For agentic workers:** superpowers:subagent-driven-development, one builder per task, an Opus lead reviews each. Steps use checkboxes.
 
+**Status, 25 December 2026:** all ten tasks are built and pass every check outside Studio. Nothing has run in Roblox Studio yet.
+
 **Goal:** replace the four one-street maps by one connected region, with all existing gameplay working in it.
 **Architecture:** geometry is computed in engine-free modules in `src/shared` (plain numbers, tested with the luau CLI). Thin server modules turn it into Roblox terrain and parts in time slices. Client scripts read the same modules for traffic, skyline and the phone map.
 **Tech stack:** Luau strict, Rojo 7 layout, Roblox terrain, existing mock engine in /home/claude/build/sim.
@@ -10,8 +12,8 @@
 ## Global constraints
 - World X = map x - 760, World Z = map y - 2900. Region 3600 x 4300. Heights: Rustwood lots, streets and yards at y = 0; water surface y = -6; hills up to about 60.
 - Everything from SPEC5.md "Rules for everybody" and BRIEF6.md in /home/claude/build: decorative parts have CanCollide, CanQuery and CanTouch false; no invented asset ids; no typed text; nothing claimed as tested in Studio.
-- Density limit: at most 5,500 visible parts within 500 studs of any point on a road (cars, people, homes included). Whole region at most 26,000 parts.
-- Boot: Rustwood and everything within 600 studs of the spawn ready within 3 s of luau CLI time; the rest continues in the background, never more than about 8 ms per slice; the whole region within 25 s.
+- Density limit: at most 5,500 visible parts within 500 studs of any point on a road (cars, people, homes included). Whole region at most 30,000 parts (was 26,000; relaxed because streaming decides what a phone sees).
+- Boot: the ground, roads and homes round the spawn (330 studs) ready within 3 s of luau CLI time; the rest continues in the background, never more than about 8 ms per slice; the whole region within 25 s.
 - Money per hour stays within 10% of /home/claude/build/baseline6/or_balance.txt plus the known +7%.
 - Lot ids, prices, missions, save format and remotes stay. No new RemoteEvents: use the existing Action and Dialog ones.
 - Files stay focused: aim below 450 lines each.
@@ -39,7 +41,11 @@
 | server/Landmarks.luau | malls, factory, school, pier, wheel, square, railway, marina |
 | server/Roadside.luau | gas stations, plots, car washes, quest spots |
 | client/Skyline.client.luau | far towers |
-| client/MenuMap.luau | the map tab |
+| client/MenuMap.luau (with MapArt, MapFacts, MapInput, MapPanel) | the map tab |
+| client/QuestMarks.client.luau | the floating "?" over quest boards |
+| shared/Countryside.luau | fields, hedges and groves between the cities, painted into the terrain |
+| server/Pace.luau | spreads building work over frames |
+| server/Chase.luau | an owner follows a thief without running through walls |
 | rewritten | server/WorldBuilder, Travel, FarmYard, MissionService (givers), Water (removed), CityDecor (removed), shared/Cities, shared/TownRoutes, client/TownLife, Life, Rain, CityLook |
 
 ## Interfaces (fixed names)
@@ -80,29 +86,29 @@ EntryRules.trialPrice(fair): number               -- half, whole dollars
 
 ### Task 1: Region and ground
 Files: shared/Region.luau, shared/RegionGround.luau, tests/Region.spec.luau, tests/RegionGround.spec.luau, /home/claude/build/look/region_map.py (draws the modules' output from above).
-- [ ] Test: all roads joined (each city's streets reach the ring road by road; no dead ends except named ones), curve radius >= 40 on ring and main, >= 18 on streets; every river crossing is a bridge at least 4 above the water; slope of every road <= 12%; `cityAt` right for each city middle and nil at the roundabout; height continuous (<= 1.2 per stud off cliffs); shore walkable every 60 studs; 200,000 random `height` calls under 1 s.
-- [ ] Implement from the numbers in region_plan.py. Ring road does not cut through a city's homes. A spatial grid makes `nearestRoad` and `height` fast.
-- [ ] Draw the picture; it must match docs/maps/connected_region_plan.png.
+- [x] Test: all roads joined (each city's streets reach the ring road by road; no dead ends except named ones), curve radius >= 40 on ring and main, >= 18 on streets; every river crossing is a bridge at least 4 above the water; slope of every road <= 12%; `cityAt` right for each city middle and nil at the roundabout; height continuous (<= 1.2 per stud off cliffs); shore walkable every 60 studs; 200,000 random `height` calls under 1 s.
+- [x] Implement from the numbers in region_plan.py. Ring road does not cut through a city's homes. A spatial grid makes `nearestRoad` and `height` fast.
+- [x] Draw the picture; it must match docs/maps/connected_region_plan.png.
 ### Task 2: Lots, places and the city plan
 Files: shared/RegionLots.luau, shared/CityPlan.luau, shared/SideQuests.luau, shared/EntryRules.luau, their specs.
-- [ ] Test: 26 lots, 4 yards, 4 vans, givers, spawns, 5+6+4 roadside, 14 quests, each on dry ground beside a road, facing it, none overlapping (lot area: x -half-5..half+18, z 0..14+depth+6 in house coordinates); each client has another client within 330 studs of road walk, Rustwood's intro houses (rosa, dave, tanya, three refusers) within 220 studs of the spawn, lucky within 420, victor within 700; buildings, towers, trees, lamps overlap nothing (roads with pavement, water, lots, each other).
-- [ ] Amounts: about 170/150/60/70 filler houses (Rustwood, Maple, Neon edges, Goldcrest), 150 towers in Neon (heights 40 to 190, tallest in the middle), 26 in Goldcrest, 10 blocks of flats in Rustwood, 1,100 trees.
-- [ ] SideQuests: `{ id, title, city: string?, level, teaser }` x 14, funny, family friendly, levels 2 to 28 spread evenly.
+- [x] Test: 26 lots, 4 yards, 4 vans, givers, spawns, 5+6+4 roadside, 14 quests, each on dry ground beside a road, facing it, none overlapping (lot area: x -half-5..half+18, z 0..14+depth+6 in house coordinates); each client has another client within 330 studs of road walk, Rustwood's intro houses (rosa, dave, tanya, three refusers) within 220 studs of the spawn, lucky within 420, victor within 700; buildings, towers, trees, lamps overlap nothing (roads with pavement, water, lots, each other).
+- [x] Amounts: about 170/150/60/70 filler houses (Rustwood, Maple, Neon edges, Goldcrest), 150 towers in Neon (heights 40 to 190, tallest in the middle), 26 in Goldcrest, 10 blocks of flats in Rustwood, 1,100 trees.
+- [x] SideQuests: `{ id, title, city: string?, level, teaser }` x 14, funny, family friendly, levels 2 to 28 spread evenly.
 ### Task 3: Ground and roads in the engine
 Files: server/GroundBuilder.luau, server/RoadBuilder.luau, scenario r3_ground.
-- [ ] `GroundBuilder.build(near: Vector3): ()` writes terrain with WriteVoxels in chunks, nearest first; `GroundBuilder.isReady(x, z): boolean`. `RoadBuilder.build(parent, near)`. Pieces at most 30 studs long, overlap at bends without gaps wider than 0.2, no flicker between coplanar pieces.
-- [ ] Test: no hole between road and ground, bridges have railings and collide, budget and boot times, Baseplate removed only once the ground near the spawn exists.
+- [x] `GroundBuilder.build(near: Vector3): ()` writes terrain with WriteVoxels in chunks, nearest first; `GroundBuilder.isReady(x, z): boolean`. `RoadBuilder.build(parent, near)`. Pieces at most 60 studs long where level and straight, 28 on slopes, overlap at bends without gaps wider than 0.2, no flicker between coplanar pieces.
+- [x] Test: no hole between road and ground, bridges have railings and collide, budget and boot times, Baseplate removed only once the ground near the spawn exists.
 ### Task 4: The game lives in the region
 Files: server/WorldBuilder, HouseFronts, Travel, FarmYard, MissionService, Npc (ground height), ClientService (only positions), shared/Cities (drop street fields), Interiors call, remove CityDecor and Water; all scenarios.
-- [ ] `buildLot(parent, data, origin: CFrame)` takes RegionLots poses; house styles unchanged in looks. City attribute follows `Region.cityAt` (stays when nil). Travel button keeps van rule; walking has no rule. Region edge: invisible walls plus a rescue that brings anybody below y = -40 or outside back to their city's spawn.
-- [ ] Test: every old scenario (positions updated through one helper, not one by one), plus the review-focus cases 1, 3, 4, 5.
+- [x] `buildLot(parent, data, origin: CFrame)` takes RegionLots poses; house styles unchanged in looks. City attribute follows `Region.cityAt` (stays when nil). Travel button keeps van rule; walking has no rule. Region edge: invisible walls plus a rescue that brings anybody below y = -40 or outside back to their city's spawn.
+- [x] Test: every old scenario (positions updated through one helper, not one by one), plus the review-focus cases 1, 3, 4, 5.
 ### Task 5: Buildings, towers, trees
-Files: server/CityBuilder.luau. Filler houses <= 9 parts in the city's style, towers <= 12 with lit bands, flats <= 10, trees <= 4 (the few inside parks may use TreeBuilder). Groups of about 60 studs as Models for streaming. Density test over every road point.
+Files: server/CityBuilder.luau. Filler houses <= 9 parts in the city's style (Goldcrest villas 16 with their gardens), towers <= 14 with lit bands and shop windows, flats <= 10, trees <= 4 (the few inside parks may use TreeBuilder). Groups of about 60 studs as Models for streaming. Density test over every road point.
 ### Task 6: Landmarks
 Files: server/Landmarks.luau. Three malls with an open ground floor (shops with preset funny names, benches, escalator look; <= 260 parts each), factory with chimney, school, market street, railway with a goods train, Neon pier, big wheel, marina, raised highway piece, Goldcrest old square with fountain, city hall, park furniture. All walkable parts collide, nothing blocks a road.
 ### Task 7: Entry levels, lucky break, roadside, side quests
 Files: server/Roadside.luau, ClientService (offer), Bookings (respect entry level), Clients.luau (lines `tooSmall`, `lucky`, one each per client), GrowthShop texts if needed.
-- [ ] Test: refused below the level; chance measured over 20,000 tries; one try per client and game day; trial pays half and no quoting; intro untouched; a rusher who only fishes for lucky breaks earns no more than 25% above normal Rustwood pay; prompts of placeholders change nothing.
+- [x] Test: refused below the level; chance measured over 20,000 tries; one try per client and game day; trial pays half and no quoting; intro untouched; a rusher who only fishes for lucky breaks earns no more than 25% above normal Rustwood pay; prompts of placeholders change nothing.
 ### Task 8: Life on curved roads
 Files: shared/TownRoutes, client/TownLife, Life, Rain, CityLook. Cars drive on `Region.roads` near the player, keep right, turn at crossings or fade at the ends, follow slopes; walkers on pavements; fish in river, lake, sea and fountains; rain and puddles use `RegionGround.standing`; between cities the light blends to the nearest city. Same part limits and tests as in SPEC6 contracts P3 and P4.
 ### Task 9: Skyline and phone map

@@ -3,6 +3,7 @@
 -- Trees stand in parks, along pavements and open roads, in gardens, woods and groves.
 
 local Region = require("./Region")
+local Countryside = require("./Countryside")
 local Ground = require("./RegionGround")
 local Shapes = require("./PlanShapes")
 local Lots = require("./RegionLots")
@@ -203,5 +204,20 @@ return function(plan: Plan, solid: Shapes.Index, random: (number, number) -> num
 			local x, z = gx + random(-34, 34), gz + random(-34, 34)
 			return x, z, if Region.cityAt(x, z) then nil elseif random(0, 1) < 0.45 then "pine" else "round"
 		end)
+	end
+
+	-- thickets: each grove of the countryside gets a few, with firs between them
+	for _, plot in Countryside.all() do
+		if plot.kind == "grove" then
+			local got = 0
+			for _ = 1, 24 do
+				local x, z = plot.x + random(-52, 52), plot.z + random(-40, 40)
+				if got < 3 and plant(x, z, "thicket", random(0.85, 1.25), 22) then
+					got += 1
+				elseif got >= 3 and got < 5 and plant(x, z, "pine", random(1, 1.5), 15) then
+					got += 1
+				end
+			end
+		end
 	end
 end

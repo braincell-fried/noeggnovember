@@ -96,12 +96,14 @@ type Dry = { color: Color3, reflectance: number, wet: number }
 local dry: { [BasePart]: Dry } = setmetatable({}, { __mode = "k" }) :: any
 
 local function paint(street: BasePart, was: Dry, wet: number)
-	if was.wet == wet then
+	-- a street that streamed out and in again has its dry look back, so look at the street itself
+	local shine = was.reflectance + SHINE * wet
+	if was.wet == wet and math.abs((street.Reflectance or 0) - shine) < 0.001 then
 		return
 	end
 	was.wet = wet
 	street.Color = if wet > 0 then was.color:Lerp(Color3.new(0, 0, 0), DARKEN * wet) else was.color
-	street.Reflectance = was.reflectance + SHINE * wet
+	street.Reflectance = shine
 end
 
 -- Wets the streets round `eye`. `wet` 0 puts every street back exactly as it was.
@@ -159,6 +161,7 @@ local painted = 0
 local sheltered = false
 local falling = false
 local nextCheck = 0
+local mapped = false -- are the heights of the ground worked out yet?
 
 local function underRoof(eye: Vector3): boolean
 	local params = RaycastParams.new()
@@ -211,9 +214,11 @@ local function step(dt: number)
 		local look = camera.CFrame.LookVector
 		local forward = Vector3.new(look.X, 0, look.Z) * AHEAD
 		cloud.CFrame = CFrame.new(eye + forward + Vector3.new(0, CLOUD_HEIGHT, 0))
-		puddle.CFrame = onGround(eye.X + forward.X, eye.Z + forward.Z)
+		if mapped then
+			puddle.CFrame = onGround(eye.X + forward.X, eye.Z + forward.Z)
+		end
 		drops.Rate = rain * (if touch() then DROPS_TOUCH else DROPS_OTHER)
-		ripples.Rate = rain * (if touch() then RIPPLES_TOUCH else RIPPLES_OTHER)
+		ripples.Rate = if not mapped then 0 else rain * (if touch() then RIPPLES_TOUCH else RIPPLES_OTHER)
 	end
 	if on ~= falling then
 		falling = on
@@ -230,6 +235,13 @@ local function step(dt: number)
 end
 
 folder.Parent = Workspace
--- the ground's grid is worked out on first use: do that now, not at the first drop
-task.defer(RegionGround.standing, Region.bounds.minX, Region.bounds.minZ)
 RunService.Heartbeat:Connect(step)
+
+-- The heights of the ground take a while to work out on a phone: a little per frame, long
+-- before the first drop.
+task.spawn(function()
+	while not RegionGround.prepare(0.003) do
+		task.wait()
+	end
+	mapped = true
+end)

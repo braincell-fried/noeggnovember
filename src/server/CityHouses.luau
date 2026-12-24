@@ -1,5 +1,6 @@
 --!strict
--- The filler houses of the four cities: six shapes and a set of colours for each, at most 9 parts.
+-- The filler houses of the four cities: six shapes and a set of colours for each, at most 9 parts
+-- (Goldcrest's villas 16, with their front gardens).
 -- A house is drawn in its own space: the middle of its footprint on the ground, -Z faces the
 -- street. Windows are single panes that go right through, so one part shows on two walls.
 
@@ -354,6 +355,20 @@ local function column(o: House, x: number, z: number, y1: number)
 	pillar(o.pen, "Column", x * o.flip, -0.3, y1, z, 1.5, o.trim, M.Marble)
 end
 
+-- What every villa has: a paved path between clipped hedges, with a gold ball at each end.
+local function grounds(o: House)
+	trimBox(o, "Path", -2, 2, -1.6, 0.12, -o.hd - 6, -o.hd + 1.4, rgb(232, 220, 194), M.Limestone)
+	for _, side in { -1, 1 } do
+		trimBox(o, "Hedge", math.min(side * 3, side * o.hw), math.max(side * 3, side * o.hw), -2, 2.2, -o.hd - 5.6, -o.hd - 4.2, rgb(62, 126, 66), M.LeafyGrass)
+		ball(o.pen, "GateBall", side * 3.4, 2.9, -o.hd - 4.9, 1.5, GOLD, M.Foil)
+	end
+end
+
+-- A row of windows on the upper floor.
+local function upstairs(o: House, x0: number, x1: number, y1: number, z0: number)
+	windows(o, x0, x1, 9.8, y1 - 1, z0, o.hd)
+end
+
 local GOLDEN: { Shape } = {
 	function(o) -- portico with columns and a pediment
 		local f, H = -o.hd + 4, o.high
@@ -365,7 +380,9 @@ local GOLDEN: { Shape } = {
 		wedge(o.pen, "Pediment", -3.6, H + 0.2, -o.hd + 1.1, 2, 3.8, 7.2, PI / 2, o.roof, o.roofMat)
 		wedge(o.pen, "Pediment", 3.6, H + 0.2, -o.hd + 1.1, 2, 3.8, 7.2, -PI / 2, o.roof, o.roofMat)
 		door(o, 0, f)
-		windows(o, o.hw * 0.55, o.hw * 0.85, 3, 8, f, o.hd)
+		windows(o, o.hw * 0.55, o.hw * 0.85, 3, 7.6, f, o.hd)
+		windows(o, -o.hw * 0.85, -o.hw * 0.55, 3, 7.6, f, o.hd)
+		upstairs(o, -o.hw * 0.85, o.hw * 0.85, H, f)
 	end,
 	function(o) -- a dome on a drum
 		local f, H = -o.hd + 1.6, o.high
@@ -377,8 +394,9 @@ local GOLDEN: { Shape } = {
 		ball(o.pen, "Finial", 0, H + 3 + across / 2 + 0.4, 0.5, 1.4, GOLD, M.Foil)
 		door(o, 0, f)
 		trimBox(o, "Canopy", -2.8, 2.8, 6.6, 7.4, -o.hd, f, GOLD, M.Metal)
-		windows(o, -o.hw * 0.75, -o.hw * 0.4, 3, 8, f, o.hd)
-		sideWindows(o, -o.hw, o.hw, 3, 8, -2, 2)
+		windows(o, -o.hw * 0.75, -o.hw * 0.4, 3, 7.6, f, o.hd)
+		upstairs(o, -o.hw * 0.75, o.hw * 0.75, H, f)
+		sideWindows(o, -o.hw, o.hw, 3, 7.6, -2, 2)
 	end,
 	function(o) -- two floors under a big tiled roof
 		local f, H = -o.hd + 1.2, o.high + 3
@@ -412,7 +430,8 @@ local GOLDEN: { Shape } = {
 		ball(o.pen, "Urn", 0, H + 2.8, f + 0.4, 2, GOLD, M.Foil)
 		sideWindows(o, -o.hw, o.hw, 3, 8.4, -1.5, 3)
 		door(o, 0, f)
-		windows(o, -o.hw * 0.82, o.hw * 0.82, 3, 8.4, f, o.hd)
+		windows(o, -o.hw * 0.82, o.hw * 0.82, 3, 7.6, f, o.hd)
+		upstairs(o, -o.hw * 0.82, o.hw * 0.82, H, f)
 	end,
 	function(o) -- mansard roof
 		local f, H, rise = -o.hd + 1.2, o.high, o.rise + 0.6
@@ -424,7 +443,8 @@ local GOLDEN: { Shape } = {
 		wedge(o.pen, "Roof", 0, y, o.hd - run / 2, x1, rise, run, PI, o.roof, o.roofMat, true)
 		box(o.pen, "Roof", -o.hw, o.hw, y, y + rise, f + run, o.hd - run, o.roof, o.roofMat, true)
 		door(o, -o.hw * 0.4, f)
-		windows(o, o.hw * 0.05, o.hw * 0.75, 3, 8, f, o.hd)
+		windows(o, o.hw * 0.05, o.hw * 0.75, 3, 7.6, f, o.hd)
+		upstairs(o, -o.hw * 0.75, o.hw * 0.75, H, f)
 		sideWindows(o, -o.hw, o.hw, 3, 8, -1.5, 2.5)
 		ball(o.pen, "Finial", 0, y + rise + 0.6, 0, 1.6, GOLD, M.Foil)
 	end,
@@ -445,11 +465,11 @@ function CityHouses.draw(pen: Pen, b: CityPlan.Building, roll: () -> number)
 		return list[math.floor(roll() * #list) % #list + 1]
 	end
 	local lit = b.style == "neon" and roll() < 0.75
-	shapes[b.seed % #shapes + 1]({
+	local house: House = {
 		pen = pen,
 		hw = b.w / 2 - 0.5,
 		hd = b.d / 2 - 0.5,
-		high = math.clamp(b.h * 0.85, 8.4, 12),
+		high = if b.style == "gold" then math.clamp(b.h * 0.95, 12.5, 16) else math.clamp(b.h * 0.85, 8.4, 12),
 		rise = math.clamp(b.d * 0.28, 3.5, 6),
 		wall = pick(looks.walls),
 		wallMat = pick(looks.wall),
@@ -460,7 +480,11 @@ function CityHouses.draw(pen: Pen, b: CityPlan.Building, roll: () -> number)
 		glassMat = if lit then M.Neon else M.Glass,
 		door = if b.style == "neon" then rgb(44, 34, 74) else pick(looks.doors),
 		flip = if roll() < 0.5 then -1 else 1,
-	})
+	}
+	shapes[b.seed % #shapes + 1](house)
+	if b.style == "gold" then
+		grounds(house)
+	end
 end
 
 return CityHouses

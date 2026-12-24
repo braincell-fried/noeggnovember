@@ -18,7 +18,7 @@ else
 	work="$(mktemp -d)"
 	trap 'rm -rf "$work"' EXIT
 fi
-for name in Region RegionGround RegionLots CityPlan PlanShapes Unpack; do
+for name in Region Countryside RegionGround RegionLots CityPlan PlanShapes Unpack; do
 	cp "$shared/$name.luau" "$work/"
 done
 cp "$here/Pack.luau" "$here/MapGreens.luau" "$here/write.luau" "$work/"

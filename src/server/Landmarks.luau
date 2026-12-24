@@ -15,7 +15,7 @@ local CityPlan = require(ReplicatedStorage:WaitForChild("Shared").CityPlan)
 
 type Landmark = CityPlan.Landmark
 
-local NEAR = 600 -- built before build() returns, with all of Rustwood
+local NEAR = 600 -- this and all of Rustwood is built before build() returns
 
 local Landmarks = {}
 
@@ -53,8 +53,8 @@ end
 
 local started = false
 
--- Builds Rustwood's landmarks and those within 600 studs of `near` before returning. The rest
--- follow one a frame, nearest first.
+-- Builds Rustwood's landmarks and those within 600 studs of `near`, then returns; the rest
+-- follow. One a frame, nearest first.
 function Landmarks.build(parent: Instance, near: Vector3): ()
 	if started then
 		return
@@ -76,6 +76,7 @@ function Landmarks.build(parent: Instance, near: Vector3): ()
 	for _, l in list do
 		if far(l) < NEAR or string.sub(l.id, 1, 9) == "rustwood_" then
 			Landmarks.make(folder, l)
+			task.wait()
 		else
 			table.insert(later, l)
 		end

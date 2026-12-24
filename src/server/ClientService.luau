@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local CarBuilder = require(script.Parent.CarBuilder)
+local Chase = require(script.Parent.Chase)
 local Company = require(script.Parent.Company)
 local DialogService = require(script.Parent.DialogService)
 local Economy = require(script.Parent.Economy)
@@ -112,6 +113,8 @@ type Job = {
 	chatUntil: number,
 	chatReadyAt: number,
 }
+
+local LOST_AFTER = 4 -- looks without seeing where they went, 0.3 seconds apart
 
 local ClientService = {}
 
@@ -707,17 +710,32 @@ local function caught(current: Job)
 	local epoch = client.epoch
 	local target: Player = culprit
 	npc:swing(true)
+	-- Their footsteps count from the first moment, also while the owner is still indoors.
+	local trail: Chase.Trail = {}
+	local chasing = true
+	local latest = os.clock() + Config.CHASE_TIME * 2
+	task.spawn(function()
+		while chasing and client.epoch == epoch and os.clock() < latest do
+			local root = PlayerUtil.aliveRoot(target)
+			if root then
+				Chase.note(trail, root.Position)
+			end
+			task.wait(0.15)
+		end
+	end)
 	local function follow()
 		local deadline = os.clock() + Config.CHASE_TIME
 		task.spawn(function()
-			while client.epoch == epoch and os.clock() < deadline do
+			local lost = 0
+			while client.epoch == epoch and os.clock() < deadline and lost < LOST_AFTER do
 				local root = PlayerUtil.aliveRoot(target)
 				if not root then
 					break
 				end
-				npc:walk({ root.Position }, CHASE_SPEED)
+				lost = if Chase.step(npc, trail, root.Position, CHASE_SPEED) then 0 else lost + 1
 				task.wait(0.3)
 			end
+			chasing = false
 			if client.epoch == epoch then
 				npc:stop()
 				goHome(client)

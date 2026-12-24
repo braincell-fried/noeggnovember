@@ -190,7 +190,7 @@ local function slots(accept: (Region.Road, number, number) -> boolean, step: num
 	return out
 end
 
-local function tryBeside(list: { Building }, style: string, city: string, slot: Slot, back: number, w: number, d: number, h: number, gap: number): boolean
+local function tryBeside(list: { Building }, style: string, city: string?, slot: Slot, back: number, w: number, d: number, h: number, gap: number): boolean
 	local road, s = slot.road, slot.s
 	local x, z, dx, dz = Region.at(road, s)
 	local nx, nz = -dz * slot.side, dx * slot.side
@@ -204,7 +204,7 @@ local function tryBeside(list: { Building }, style: string, city: string, slot: 
 	if not free(cx, cz, yaw, w, d, y, gap) then
 		return false
 	end
-	put(list, style, city, cx, y, cz, yaw, w, d, h)
+	put(list, style, city or "country", cx, y, cz, yaw, w, d, h)
 	return true
 end
 
@@ -313,6 +313,25 @@ houses({ city = "neon", style = "neon", want = 60, w = { 20, 28 }, d = { 16, 20 
 	return road.kind ~= "ring" and Region.cityAt(x, z) == "neon" and (mx < 2420 or mx > 3080 or my > 3360 or my < 2660)
 end, CityPlan.downtown.x, CityPlan.downtown.z)
 houses({ city = "goldcrest", style = "gold", want = 70, w = { 26, 34 }, d = { 20, 24 }, h = { 13, 18 }, back = 9, gap = 6 }, inCity("goldcrest"), 2070, -1960)
+
+-- Farms along the open roads: a barn every now and then, a little way back.
+do
+	local barns = {}
+	for _, slot in slots(function(road, x, z)
+		return road.id ~= "roundabout" and Region.cityAt(x, z) == nil
+	end, 40, function()
+		return 0
+	end) do
+		local x, z = Region.at(slot.road, slot.s)
+		local alone = #barns < 16
+		for _, b in barns do
+			alone = alone and (b.x - x) ^ 2 + (b.z - z) ^ 2 > 420 * 420
+		end
+		if alone and tryBeside(buildings, "barn", nil, slot, random(24, 40), 34, 22, 14, 6) then
+			table.insert(barns, { x = x, z = z })
+		end
+	end
+end
 
 require("./MapGreens")(CityPlan, solid, random)
 

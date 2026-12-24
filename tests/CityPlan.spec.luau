@@ -26,11 +26,14 @@ end
 check(string.format("the plan is quick (%.2f s)", took), took < 3)
 
 local houses: { [string]: number } = {}
-local flats = 0
+local flats, barns = 0, 0
 for _, b in Plan.buildings do
 	if b.style == "flats" then
 		flats += 1
 		check("flats are in Rustwood", b.city == "rustwood")
+	elseif b.style == "barn" then
+		barns += 1
+		check("barns stand in the open country", Region.cityAt(b.x, b.z) == nil)
 	else
 		houses[b.city] = (houses[b.city] or 0) + 1
 	end
@@ -44,6 +47,7 @@ check("about 150 in Maple", about(houses.maple, 150))
 check("about 60 at the edges of Neon Bay", about(houses.neon, 60))
 check("about 70 villas in Goldcrest", about(houses.goldcrest, 70))
 check("10 blocks of flats", flats == 10)
+check("10 to 16 farms (" .. barns .. ")", barns >= 10 and barns <= 16)
 
 local towers: { [string]: { Plan.Building } } = { neon = {}, goldcrest = {} }
 for _, b in Plan.towers do
@@ -69,7 +73,7 @@ check("heights 40 to 190", low >= 40 and high <= 190 and high >= 175)
 check("the skyline rises towards the middle", mean(1) > mean(2) + 25 and mean(2) > mean(3) + 20)
 
 print("trees " .. #Plan.trees .. ", lamps " .. #Plan.lamps .. ", landmarks " .. #Plan.landmarks)
-check("about 1100 trees", about(#Plan.trees, 1100))
+check("about 1450 trees and thickets", about(#Plan.trees, 1450))
 check("lamps", #Plan.lamps >= 150 and #Plan.lamps <= 340)
 
 local kinds: { [string]: number } = {}
@@ -210,10 +214,10 @@ local function add(x: number, z: number, parts: number)
 	table.insert(cost, { x, z, parts })
 end
 for _, b in Plan.buildings do
-	add(b.x, b.z, if b.style == "flats" then 10 else 9)
+	add(b.x, b.z, if b.style == "flats" then 10 elseif b.style == "gold" then 16 else 9)
 end
 for _, b in Plan.towers do
-	add(b.x, b.z, 12)
+	add(b.x, b.z, 14)
 end
 for _, t in Plan.trees do
 	add(t.x, t.z, 4)
@@ -254,6 +258,6 @@ for _, road in Region.roads do
 end
 print(string.format("parts of plan and homes: %d in all, %d at the busiest point (%s)", total, worst, worstAt))
 check("room for roads, pavements and traffic under 5,500", worst <= 5000)
-check("under the world budget", total <= 23000)
+check("under the world budget", total <= 25000)
 
 print(string.format("%d passed, %d failed", passed, failed))

@@ -9,8 +9,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Region = require(Shared.Region)
 local RegionGround = require(Shared.RegionGround)
+local Pace = require(script.Parent.Pace)
 
-local LONGEST = 30 -- studs of road in one part
+local LONGEST = 60 -- studs of road in one part, where it is level and straight
+local LONGEST_HILL = 28
 local BEND = 0.5 -- how far a part's middle may be from the curve
 local DIP = 0.1 -- the same, up and down
 local THICK, DECK = 1.2, 2.2 -- road parts, and on bridges
@@ -21,8 +23,9 @@ local STEP = 0.005 -- the same between parts of one road that overlap in a bend
 local DASH = 8
 local PIER_EVERY = 28
 local GROUP = 128 -- studs per Model, for streaming
-local NEAR = 600
-local SLICE = 0.002 -- the ground takes 6 ms of each frame at the same time
+local NEAR = 330 -- laid before build() returns
+local BOOT_SLICE = 0.03 -- seconds of work per frame before the game starts
+local SLICE = 0.002 -- and after that (the ground takes 5 ms of each frame at the same time)
 local CELL = 64
 
 local rgb = Color3.fromRGB
@@ -106,7 +109,7 @@ local function onOtherRoad(x: number, z: number, own: Region.Road, s: number, sp
 end
 
 -- A number per road, different from every road it touches.
-local function layers(): { [Region.Road]: number }
+local function layers(breathe: () -> ()): { [Region.Road]: number }
 	local order: { Region.Road } = table.clone(Region.roads)
 	local rank: { [string]: number } = { street = 1, main = 2, ring = 3 }
 	table.sort(order, function(a: Region.Road, b: Region.Road): boolean
@@ -120,6 +123,7 @@ local function layers(): { [Region.Road]: number }
 		touching[road] = {}
 	end
 	for _, road in order do
+		breathe()
 		for _, p in road.points do
 			local list = segments[math.floor(p.x / CELL) * 4096 + math.floor(p.z / CELL)]
 			for _, seg in list or {} do
@@ -161,6 +165,7 @@ type Piece = {
 	walk: boolean, bridge: boolean,
 	lift: number,
 	turn0: number, turn1: number, -- signed bend at each end, positive to the right
+	rivals: { Segment }?, -- other roads that may cross its edges (see rivalsOf)
 }
 
 local function onBridge(road: Region.Road, s: number): boolean
@@ -195,10 +200,10 @@ local function cut(road: Region.Road, layer: number): { Piece }
 
 	-- is the straight line from station a to station b close enough to the curve?
 	local function straight(a: number, b: number): boolean
-		if s[b] - s[a] > LONGEST then
+		local from, to = at[a], at[b]
+		if s[b] - s[a] > (if math.abs(to.Y - from.Y) < 0.1 then LONGEST else LONGEST_HILL) then
 			return false
 		end
-		local from, to = at[a], at[b]
 		local dx, dz = to.X - from.X, to.Z - from.Z
 		local len2 = dx * dx + dz * dz
 		for i = a + 1, b - 1 do
@@ -300,6 +305,45 @@ local function reachPast(turn: number, side: number, inner: number, outer: numbe
 	return outer * t + 0.05
 end
 
+-- The stretches of other roads close enough to cut into this piece's pavements.
+local function rivalsOf(piece: Piece): { Segment }
+	local known = piece.rivals
+	if known then
+		return known
+	end
+	local out: { Segment } = {}
+	local seen: { [Segment]: boolean } = {}
+	local own = piece.road
+	local x, z = (piece.from.X + piece.to.X) / 2, (piece.from.Z + piece.to.Z) / 2
+	local reach = piece.s1 - piece.s0 + own.half + 12 -- generous: from the middle to past any corner
+	for cx = math.floor((x - reach) / CELL), math.floor((x + reach) / CELL) do
+		for cz = math.floor((z - reach) / CELL), math.floor((z + reach) / CELL) do
+			for _, seg in segments[cx * 4096 + cz] or {} do
+				if seen[seg] then
+					continue
+				end
+				seen[seg] = true
+				if seg.road == own then
+					local gap = math.min(math.abs(seg.s - piece.s0), math.abs(seg.s - piece.s1))
+					if closed(own) then
+						gap = math.min(gap, own.length - gap)
+					end
+					if gap < 80 then
+						continue
+					end
+				end
+				local t = math.clamp(((x - seg.ax) * seg.dx + (z - seg.az) * seg.dz) / (seg.len * seg.len), 0, 1)
+				local ex, ez = x - seg.ax - seg.dx * t, z - seg.az - seg.dz * t
+				if ex * ex + ez * ez < (reach + seg.road.half) ^ 2 then
+					table.insert(out, seg)
+				end
+			end
+		end
+	end
+	piece.rivals = out
+	return out
+end
+
 -- A strip beside the road, broken wherever another road's asphalt is in the way.
 local function beside(piece: Piece, name: string, side: number, offset: number, width: number, top: number, thick: number, color: Color3, material: Enum.Material)
 	local along = piece.to - piece.from
@@ -310,11 +354,22 @@ local function beside(piece: Piece, name: string, side: number, offset: number, 
 	local inner, outer = offset - width / 2, offset + width / 2
 	local first = -reachPast(piece.turn0, side, inner, outer)
 	local last = length + reachPast(piece.turn1, side, inner, outer)
+	local rivals = rivalsOf(piece)
+	if #rivals == 0 then
+		if last - first >= 1 then
+			strip(piece, name, first, last, side * offset, width, top, thick, color, material, true)
+		end
+		return
+	end
 	local function free(t: number): boolean
 		for _, lateral in { inner + 0.1, offset, outer - 0.1 } do
 			local p = piece.from + direction * t + right * (side * lateral)
-			if onOtherRoad(p.X, p.Z, piece.road, piece.s0 + t, -0.2) then
-				return false
+			for _, seg in rivals do
+				local k = math.clamp(((p.X - seg.ax) * seg.dx + (p.Z - seg.az) * seg.dz) / (seg.len * seg.len), 0, 1)
+				local ex, ez = p.X - seg.ax - seg.dx * k, p.Z - seg.az - seg.dz * k
+				if ex * ex + ez * ez < (seg.road.half - 0.2) ^ 2 then
+					return false
+				end
 			end
 		end
 		return true
@@ -363,7 +418,7 @@ local function layPiece(piece: Piece)
 	end
 
 	-- dashes down the middle, closer together on the big roads
-	local every = if road.kind == "street" then 36 else 26
+	local every = if road.kind == "street" then 44 else 28
 	local k = math.ceil((piece.s0 - DASH / 2) / every)
 	while k * every + DASH / 2 < piece.s1 do
 		local s = k * every + DASH / 2
@@ -412,9 +467,10 @@ end
 
 local started = false
 
-type Job = { far: number, run: () -> () } -- a piece of work waiting for its turn
+type Job = { rank: number, run: () -> () } -- a piece of work waiting for its turn
 
--- Builds the roads around `near` and in Rustwood before returning, then the rest in slices.
+-- Builds the roads around `near` before returning, then the rest of Rustwood, then everything
+-- else. It waits between frames.
 function RoadBuilder.build(parent: Instance, near: Vector3)
 	if started then
 		return
@@ -428,19 +484,22 @@ function RoadBuilder.build(parent: Instance, near: Vector3)
 	folder.Name = "Roads"
 	folder.Parent = parent
 	indexRoads()
-	local layer = layers()
+	local breathe = Pace.new(BOOT_SLICE)
+	local layer = layers(breathe)
 
 	local first: { () -> () } = {}
 	local later: { Job } = {}
 	local function job(x: number, z: number, run: () -> ())
 		local far = math.sqrt((x - near.X) ^ 2 + (z - near.Z) ^ 2)
-		if far < NEAR + LONGEST or Region.cityAt(x, z) == "rustwood" then
+		if far < NEAR + LONGEST then
 			table.insert(first, run)
 		else
-			table.insert(later, { far = far, run = run })
+			local home = Region.cityAt(x, z) == "rustwood"
+			table.insert(later, { rank = if home then far - 10000 else far, run = run })
 		end
 	end
 	for _, road in Region.roads do
+		breathe()
 		for _, piece in cut(road, layer[road]) do
 			job((piece.from.X + piece.to.X) / 2, (piece.from.Z + piece.to.Z) / 2, function()
 				layPiece(piece)
@@ -466,19 +525,17 @@ function RoadBuilder.build(parent: Instance, near: Vector3)
 
 	for _, run in first do
 		run()
+		breathe()
 	end
 	table.sort(later, function(a: Job, b: Job): boolean
-		return a.far < b.far
+		return a.rank < b.rank
 	end)
 	task.spawn(function()
 		task.wait()
-		local slice = os.clock()
+		local pause = Pace.new(SLICE)
 		for _, entry in later do
-			if os.clock() - slice > SLICE then
-				task.wait()
-				slice = os.clock()
-			end
 			entry.run()
+			pause()
 		end
 	end)
 end

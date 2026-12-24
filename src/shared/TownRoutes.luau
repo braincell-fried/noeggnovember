@@ -154,24 +154,21 @@ local function findJunctions(): { [Region.Road]: { Junction } }
 		end
 		for _, at in { { road.points[1], 0 }, { road.points[#road.points], road.length } } do
 			local p, s = (at[1] :: any) :: Region.Point, (at[2] :: any) :: number
-			for _, other in Region.roads do
-				if other == road then
-					continue
-				end
-				local sums = Region.distances(other)
-				local best, bestS = 9, -1
-				for i = 1, #other.points - 1 do
-					local a, b = other.points[i], other.points[i + 1]
-					local dx, dz = b.x - a.x, b.z - a.z
-					local t = math.clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / math.max(dx * dx + dz * dz, 1e-9), 0, 1)
-					local d = math.sqrt((p.x - a.x - dx * t) ^ 2 + (p.z - a.z - dz * t) ^ 2)
-					if d < best then
-						best, bestS = d, sums[i] + (sums[i + 1] - sums[i]) * t
+			-- the nearest point within 9 studs on each other road here
+			local best: { [Region.Road]: number }, bestS: { [Region.Road]: number } = {}, {}
+			for _, seg in segments[math.floor(p.x / CELL) * 4096 + math.floor(p.z / CELL)] or {} do
+				if seg.road ~= road then
+					local t = math.clamp(((p.x - seg.ax) * seg.dx + (p.z - seg.az) * seg.dz) / (seg.len * seg.len), 0, 1)
+					local d = math.sqrt((p.x - seg.ax - seg.dx * t) ^ 2 + (p.z - seg.az - seg.dz * t) ^ 2)
+					if d < (best[seg.road] or 9) then
+						best[seg.road], bestS[seg.road] = d, seg.s + seg.len * t
 					end
 				end
-				if bestS >= 0 then
-					add(road, s, other, bestS)
-					add(other, bestS, road, s)
+			end
+			for _, other in Region.roads do
+				if bestS[other] then
+					add(road, s, other, bestS[other])
+					add(other, bestS[other], road, s)
 				end
 			end
 		end
