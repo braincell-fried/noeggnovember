@@ -32,7 +32,7 @@
 | shared/CityPlan.luau | filler buildings, towers, trees, lamps, landmarks, as data |
 | shared/EntryRules.luau | entry levels and the lucky break |
 | shared/SideQuests.luau | placeholder quests |
-| server/GroundBuilder.luau | terrain | 
+| server/GroundBuilder.luau | terrain |
 | server/RoadBuilder.luau | roads, pavements, lines, bridges, lamps |
 | server/HouseFronts.luau | the four house styles, taken out of CityDecor |
 | server/CityBuilder.luau | filler houses, towers, trees |
