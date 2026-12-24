@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local Cities = require(ReplicatedStorage.Shared.Cities)
 local Clients = require(ReplicatedStorage.Shared.Clients)
 local Region = require(ReplicatedStorage.Shared.Region)
+local RegionGround = require(ReplicatedStorage.Shared.RegionGround)
 local RegionLots = require(ReplicatedStorage.Shared.RegionLots)
 local RoadPath = require(ReplicatedStorage.Shared.RoadPath)
 local HouseFronts = require(script.Parent.HouseFronts)
@@ -424,6 +425,7 @@ function WorldBuilder.onCityReady(listener: (cityId: string) -> ())
 end
 
 -- Builds the first city with its ground and roads, and starts the rest in the background.
+-- It waits between frames, so only call it from a script that may wait.
 function WorldBuilder.build(): World
 	local folder = Instance.new("Folder")
 	folder.Name = "World"
@@ -446,6 +448,11 @@ function WorldBuilder.build(): World
 			arrival = van:PointToWorldSpace(Vector3.new(0, 0, -7)), -- between the van and the street
 			spawn = WorldBuilder.frameOf(RegionLots.spawn(city.id)),
 		}
+	end
+
+	-- The heights of the whole region, a little per frame so the server does not freeze.
+	while not RegionGround.prepare(0.01) do
+		task.wait()
 	end
 
 	local home = Cities.list[1].id

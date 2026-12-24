@@ -1,17 +1,20 @@
 --!strict
 -- Ground height, road heights and surface of the region. Numbers only (no engine calls).
 --   * Road heights follow the hills but never climb more than about 11 in 100, and crossings agree.
---   * The ground is cut down to the roads, sinks into the water with a walkable bank, and can be
---     levelled under a building with RegionGround.level (RegionLots and CityPlan do that).
--- The grid behind it is worked out on first use (a short pause), then every call is cheap.
+--   * The ground is cut down to the roads, sinks into the water with a walkable bank, and is
+--     levelled under lots, landmarks and buildings (and wherever RegionGround.level is used).
+-- Road heights and pads are stored in GroundData (made by tools/region). The height grid is
+-- worked out here: all at once on first use, or beforehand in slices with RegionGround.prepare.
 
 local Region = require("./Region")
+local Unpack = require("./Unpack")
+
+local Data: { heights: { string }, pads: string } = require("./GroundData") :: any
 
 export type Surface = "grass" | "dry" | "sand" | "rock" | "mud"
 
 local RegionGround = {}
 
-local GRADE = 0.105 -- steepest road
 local UNDER = 0.3 -- ground below the road surface
 local CUT = 0.6 -- steepest cutting beside a road
 local BLEND = 6 -- from the flat strip of a road to the open ground
@@ -30,147 +33,22 @@ local function smooth(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
------------------------------------------------------------------------ hills
+local hills = Region.hillHeight
 
-local function hills(x: number, z: number): number
-	local total = 0
-	for _, h in Region.hills do
-		local dx, dz = x - h.x, z - h.z
-		local d2 = dx * dx + dz * dz
-		if d2 < h.r * h.r then
-			local bump = h.h * (0.5 + 0.5 * math.cos(math.pi * math.sqrt(d2) / h.r))
-			-- overlapping hills join without piling up
-			total = math.sqrt(total * total + bump * bump)
-		end
+-- The grid is built inside a coroutine so that it can stop for a moment and go on later.
+local deadline = math.huge
+local function breathe()
+	if os.clock() >= deadline then
+		coroutine.yield()
 	end
-	return math.min(total, 62)
 end
 
 ----------------------------------------------------------------------- road heights
 
 local heights: { [Region.Road]: { number } } = {}
-
-local function solveRoads()
-	local xs, zs, value, halves, road, along = {}, {}, {}, {}, {}, {}
-	local links: { { number } } = {} -- flat list {node, cost, node, cost, ...}
-	local buckets: { [number]: { number } } = {}
-	local count = 0
-	local function link(a: number, b: number, cost: number)
-		table.insert(links[a], b)
-		table.insert(links[a], cost)
-		table.insert(links[b], a)
-		table.insert(links[b], cost)
-	end
-	for r, rd in Region.roads do
-		local sums = Region.distances(rd)
-		local first = count + 1
-		for i, p in rd.points do
-			count += 1
-			xs[count], zs[count], halves[count], road[count], along[count] = p.x, p.z, rd.half, r, sums[i]
-			local wet = Region.waterDistance(p.x, p.z)
-			value[count] = hills(p.x, p.z) * smooth((wet - 20) / 100)
-			links[count] = {}
-			if i > 1 then
-				link(count - 1, count, GRADE * (sums[i] - sums[i - 1]))
-			end
-		end
-		local a, b = rd.points[1], rd.points[#rd.points]
-		if a.x == b.x and a.z == b.z then
-			link(first, count, 0)
-		end
-	end
-	-- roads that touch share their height
-	for a = 1, count do
-		local cx, cz = math.floor(xs[a] / 56), math.floor(zs[a] / 56)
-		for gx = cx - 1, cx + 1 do
-			for gz = cz - 1, cz + 1 do
-				for _, b in buckets[gx * 4096 + gz] or {} do
-					if road[a] ~= road[b] or math.abs(along[a] - along[b]) > 90 then
-						local dx, dz = xs[a] - xs[b], zs[a] - zs[b]
-						local d = math.sqrt(dx * dx + dz * dz)
-						if d < halves[a] + halves[b] + 2 * Region.PAVE then
-							link(a, b, GRADE * math.max(0, d - math.max(halves[a], halves[b])))
-						end
-					end
-				end
-			end
-		end
-		local key = cx * 4096 + cz
-		local list = buckets[key]
-		if not list then
-			list = {}
-			buckets[key] = list
-		end
-		table.insert(list :: { number }, a)
-	end
-	-- lowest first: every node ends at most `cost` above each neighbour (Dijkstra with a heap)
-	local heap: { number } = {}
-	for i = 1, count do
-		heap[i] = i
-	end
-	table.sort(heap, function(a, b)
-		return value[a] < value[b]
-	end)
-	local keys: { number } = {}
-	for i, node in heap do
-		keys[i] = value[node]
-	end
-	local function push(node: number, key: number)
-		local i = #heap + 1
-		while i > 1 and keys[i // 2] > key do
-			heap[i], keys[i] = heap[i // 2], keys[i // 2]
-			i //= 2
-		end
-		heap[i], keys[i] = node, key
-	end
-	local function pop(): (number, number)
-		local node, key = heap[1], keys[1]
-		local n = #heap
-		local lastNode, lastKey = heap[n], keys[n]
-		heap[n], keys[n] = nil, nil
-		n -= 1
-		if n > 0 then
-			local i = 1
-			while 2 * i <= n do
-				local c = 2 * i
-				if c < n and keys[c + 1] < keys[c] then
-					c += 1
-				end
-				if keys[c] >= lastKey then
-					break
-				end
-				heap[i], keys[i] = heap[c], keys[c]
-				i = c
-			end
-			heap[i], keys[i] = lastNode, lastKey
-		end
-		return node, key
-	end
-	while #heap > 0 do
-		local node, key = pop()
-		if key <= value[node] then
-			local list = links[node]
-			for k = 1, #list, 2 do
-				local other, through = list[k], key + list[k + 1]
-				if through < value[other] - 1e-6 then
-					value[other] = through
-					push(other, through)
-				end
-			end
-		end
-	end
-	local n = 0
-	for _, rd in Region.roads do
-		local own = {}
-		for i = 1, #rd.points do
-			n += 1
-			own[i] = value[n]
-		end
-		heights[rd] = own
-	end
+for i, road in Region.roads do
+	heights[road] = Unpack.numbers(Data.heights[i])
 end
-
-solveRoads()
 
 -- Height of the road surface at distance s along it.
 function RegionGround.roadHeight(road: Region.Road, s: number): number
@@ -202,42 +80,55 @@ type Piece = {
 }
 
 local NEAR = 64
-local near: { [number]: { Piece } } = {}
+type Cells = { [number]: { Piece } }
+local near: Cells? = nil
 local pieces: { Piece } = {}
 
-for _, rd in Region.roads do
-	local sums, own = Region.distances(rd), heights[rd]
-	for i = 1, #rd.points - 1 do
-		local a, b = rd.points[i], rd.points[i + 1]
-		local mid = (sums[i] + sums[i + 1]) / 2
-		local bridge = false
-		for _, span in Region.bridges do
-			if span.road == rd.id and mid >= span.from and mid <= span.to then
-				bridge = true
-			end
-		end
-		local dx, dz = b.x - a.x, b.z - a.z
-		local piece: Piece = {
-			ax = a.x, az = a.z, dx = dx, dz = dz, len2 = math.max(dx * dx + dz * dz, 1e-9),
-			y = own[i], dy = own[i + 1] - own[i],
-			half = rd.half, flat = rd.half + Region.PAVE,
-			bridge = bridge,
-			walk = rd.kind == "street" or bridge or Region.cityAt((a.x + b.x) / 2, (a.z + b.z) / 2) ~= nil,
-		}
-		table.insert(pieces, piece)
-		local reach = piece.flat + BLEND + 2
-		for cx = math.floor((math.min(a.x, b.x) - reach) / NEAR), math.floor((math.max(a.x, b.x) + reach) / NEAR) do
-			for cz = math.floor((math.min(a.z, b.z) - reach) / NEAR), math.floor((math.max(a.z, b.z) + reach) / NEAR) do
-				local key = cx * 4096 + cz
-				local list = near[key]
-				if not list then
-					list = {}
-					near[key] = list
+-- The road segments as flat pieces, by map square. Made when first needed, so that requiring
+-- this module stays quick.
+local function roadPieces(): Cells
+	if near then
+		return near
+	end
+	local cells: Cells = {}
+	local list: { Piece } = {}
+	for _, rd in Region.roads do
+		local sums, own = Region.distances(rd), heights[rd]
+		for i = 1, #rd.points - 1 do
+			breathe()
+			local a, b = rd.points[i], rd.points[i + 1]
+			local mid = (sums[i] + sums[i + 1]) / 2
+			local bridge = false
+			for _, span in Region.bridges do
+				if span.road == rd.id and mid >= span.from and mid <= span.to then
+					bridge = true
 				end
-				table.insert(list :: { Piece }, piece)
+			end
+			local dx, dz = b.x - a.x, b.z - a.z
+			local piece: Piece = {
+				ax = a.x, az = a.z, dx = dx, dz = dz, len2 = math.max(dx * dx + dz * dz, 1e-9),
+				y = own[i], dy = own[i + 1] - own[i],
+				half = rd.half, flat = rd.half + Region.PAVE,
+				bridge = bridge,
+				walk = rd.kind == "street" or bridge or Region.cityAt((a.x + b.x) / 2, (a.z + b.z) / 2) ~= nil,
+			}
+			table.insert(list, piece)
+			local reach = piece.flat + BLEND + 2
+			for cx = math.floor((math.min(a.x, b.x) - reach) / NEAR), math.floor((math.max(a.x, b.x) + reach) / NEAR) do
+				for cz = math.floor((math.min(a.z, b.z) - reach) / NEAR), math.floor((math.max(a.z, b.z) + reach) / NEAR) do
+					local key = cx * 4096 + cz
+					local cell = cells[key]
+					if not cell then
+						cell = {}
+						cells[key] = cell
+					end
+					table.insert(cell :: { Piece }, piece)
+				end
 			end
 		end
 	end
+	near, pieces = cells, list
+	return cells
 end
 
 -- Distance to a piece and the road height at its closest point.
@@ -249,7 +140,7 @@ end
 
 -- Cuts or fills `open` ground to the roads here. Also returns how far outside the flat strips we are.
 local function shape(x: number, z: number, open: number): (number, number)
-	local list = near[math.floor(x / NEAR) * 4096 + math.floor(z / NEAR)]
+	local list = roadPieces()[math.floor(x / NEAR) * 4096 + math.floor(z / NEAR)]
 	if not list then
 		return open, math.huge
 	end
@@ -295,9 +186,11 @@ local flags: buffer? = nil -- u8: what the surface is made of
 
 local SAND, MUD, DRY = 1, 2, 3
 
+
 -- Calls fill(index) for every grid node inside the polygon.
 local function scan(P: { Region.Point }, fill: (number) -> ())
 	for iz = 0, NZ - 1 do
+		breathe()
 		local z = MIN_Z + iz * CELL
 		local cross: { number } = {}
 		local j = #P
@@ -346,19 +239,27 @@ local function build(): (buffer, buffer, buffer)
 	local nodes = NX * NZ
 	local wet = buffer.create(nodes * 4)
 	for i = 0, nodes - 1 do
+		if i % NX == 0 then
+			breathe()
+		end
 		buffer.writef32(wet, i * 4, 120)
 	end
 	local W = Region.water
 	for i = 1, #W.river - 1 do
+		breathe()
 		stamp(wet, W.river[i], W.river[i + 1], W.riverHalf + 120, W.riverHalf)
 	end
 	for _, shore in { { W.lake, 120 }, { W.sea, 40 } } do
 		local P, reach = shore[1] :: { Region.Point }, shore[2] :: number
 		local edge = buffer.create(nodes * 4)
 		for i = 0, nodes - 1 do
+			if i % NX == 0 then
+				breathe()
+			end
 			buffer.writef32(edge, i * 4, reach)
 		end
 		for i = 1, #P - 1 do
+			breathe()
 			stamp(edge, P[i], P[i + 1], reach, 0)
 		end
 		local inside = buffer.create(nodes)
@@ -366,6 +267,9 @@ local function build(): (buffer, buffer, buffer)
 			buffer.writeu8(inside, i, 1)
 		end)
 		for i = 0, nodes - 1 do
+			if i % NX == 0 then
+				breathe()
+			end
 			local d = buffer.readf32(edge, i * 4)
 			if buffer.readu8(inside, i) == 1 then
 				d = -d
@@ -381,6 +285,7 @@ local function build(): (buffer, buffer, buffer)
 	-- hills, faded out towards water, and the banks
 	local g = buffer.create(nodes * 4)
 	for iz = 0, NZ - 1 do
+		breathe()
 		for ix = 0, NX - 1 do
 			local i = iz * NX + ix
 			local d = buffer.readf32(wet, i * 4)
@@ -392,7 +297,9 @@ local function build(): (buffer, buffer, buffer)
 
 	-- cut down to the roads, then spread the cuttings outwards
 	local done = buffer.create(nodes)
+	roadPieces()
 	for _, p in pieces do
+		breathe()
 		local reach = p.flat + CELL
 		local x0 = math.max(0, math.ceil((math.min(p.ax, p.ax + p.dx) - reach - MIN_X) / CELL))
 		local x1 = math.min(NX - 1, math.floor((math.max(p.ax, p.ax + p.dx) + reach - MIN_X) / CELL))
@@ -422,6 +329,9 @@ local function build(): (buffer, buffer, buffer)
 	end
 	for _, step in { 1, -1 } do
 		for k = 0, nodes - 1 do
+			if k % NX == 0 then
+				breathe()
+			end
 			local i = if step == 1 then k else nodes - 1 - k
 			local ix, iz = i % NX, i // NX
 			local bx, bz = ix - step, iz - step
@@ -464,9 +374,34 @@ local function build(): (buffer, buffer, buffer)
 	return g, wet, f
 end
 
+local builder: thread? = nil
+
+-- Works on the height grid for about `budgetSeconds`. True once it is finished.
+-- The server calls it while booting (with task.wait between calls) so nothing freezes.
+function RegionGround.prepare(budgetSeconds: number): boolean
+	if ground then
+		return true
+	end
+	deadline = os.clock() + budgetSeconds
+	local co = builder or coroutine.create(build)
+	builder = co
+	local results = table.pack(coroutine.resume(co))
+	deadline = math.huge
+	if not results[1] then
+		builder = nil
+		error(debug.traceback(co, tostring(results[2])))
+	end
+	if coroutine.status(co) ~= "dead" then
+		return false
+	end
+	ground, water, flags = results[2] :: any, results[3] :: any, results[4] :: any
+	builder = nil
+	return true
+end
+
 local function ready(): (buffer, buffer, buffer)
 	if not ground then
-		ground, water, flags = build()
+		RegionGround.prepare(math.huge)
 	end
 	return ground :: buffer, water :: buffer, flags :: buffer
 end
@@ -489,10 +424,7 @@ end
 type Pad = { x: number, z: number, cos: number, sin: number, halfW: number, front: number, back: number, y: number }
 local pads: { [number]: { Pad } } = {}
 
--- Levels a rectangle at height y. It is given like a lot: the pose looks along its local -Z, the
--- rectangle is local x -halfW..halfW and local z front..back. The ground eases back over 12 studs.
--- Roads and their pavements are never moved by a pad.
-function RegionGround.level(x: number, z: number, yaw: number, halfW: number, front: number, back: number, y: number)
+local function addPad(x: number, z: number, yaw: number, halfW: number, front: number, back: number, y: number)
 	local pad: Pad = { x = x, z = z, cos = math.cos(yaw), sin = math.sin(yaw), halfW = halfW, front = front, back = back, y = y }
 	local reach = math.max(halfW, math.abs(front), math.abs(back)) * 1.5 + PAD_EDGE
 	for cx = math.floor((x - reach) / NEAR), math.floor((x + reach) / NEAR) do
@@ -508,9 +440,32 @@ function RegionGround.level(x: number, z: number, yaw: number, halfW: number, fr
 	end
 end
 
+local built = false
+
+-- The pads under everything that is built (x z yaw halfW front back y), read when first needed.
+local function builtPads()
+	if built then
+		return
+	end
+	built = true
+	local n = Unpack.numbers(Data.pads)
+	for i = 1, #n, 7 do
+		addPad(n[i], n[i + 1], n[i + 2], n[i + 3], n[i + 4], n[i + 5], n[i + 6])
+	end
+end
+
+-- Levels a rectangle at height y. It is given like a lot: the pose looks along its local -Z, the
+-- rectangle is local x -halfW..halfW and local z front..back. The ground eases back over 12 studs.
+-- Roads and their pavements are never moved by a pad.
+function RegionGround.level(x: number, z: number, yaw: number, halfW: number, front: number, back: number, y: number)
+	builtPads()
+	addPad(x, z, yaw, halfW, front, back, y)
+end
+
 -- The height the pads here ask for, and how strongly (1 on a pad, 0 from PAD_EDGE studs away).
 -- Where two pads are close their heights are mixed, so nothing jumps between them.
 local function padAt(x: number, z: number): (number, number)
+	builtPads()
 	local list = pads[math.floor(x / NEAR) * 4096 + math.floor(z / NEAR)]
 	if not list then
 		return 0, 0
@@ -551,7 +506,7 @@ end
 
 -- What feet stand on: road, pavement, bridge deck, lot or ground.
 function RegionGround.standing(x: number, z: number): number
-	local list = near[math.floor(x / NEAR) * 4096 + math.floor(z / NEAR)]
+	local list = roadPieces()[math.floor(x / NEAR) * 4096 + math.floor(z / NEAR)]
 	if list then
 		local road, roadD = nil :: number?, math.huge
 		local walk, walkD = nil :: number?, math.huge

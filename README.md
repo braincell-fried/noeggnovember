@@ -16,6 +16,13 @@ Without it the game runs, but nothing is kept after you stop (Output says so).
 With it on, Studio reads and writes the same saves as the live game.
 The data format is in src/shared/SaveTypes.luau. If you change it, raise VERSION and add a step in PlayerData `migrate`.
 
+## Changing the map
+The map is worked out on your computer, not in the game. `tools/region` holds the numbers and the code that places everything; the game only reads the result from the generated files in `src/shared` (`RegionData`, `RoadData`, `GroundData`, `LotsData`, `CityData`). Never edit those by hand. You need the `luau` command line tool.
+
+1. Edit the numbers in `tools/region`: `MapRoads.luau` (roads, water, city borders, hills), `MapLots.luau` (lots, roadside places, quest spots), `MapCity.luau` (landmarks, houses, towers), `MapGreens.luau` (lamps, trees).
+2. Run `tools/region/build.sh` (if `luau` is not on your PATH: `LUAU=/path/to/luau tools/region/build.sh`).
+3. Run the tests: `tests/RegionData.test.sh` (the generated files are up to date and match a fresh computation), then the specs from inside `tests/`, for example `luau Region.spec.luau`.
+
 ## Where to change things
 Lines and houses: src/shared/Clients.luau. Cities, missions, skins: Cities, Missions and Skins in src/shared.
 Prices and odds: Progress, Business, Farm and Gifts in src/shared. Other numbers: src/shared/Config.luau.

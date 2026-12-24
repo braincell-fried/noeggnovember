@@ -1,5 +1,5 @@
 --!strict
--- The street lamps and the trees of the plan (the second half of CityPlan). Numbers only.
+-- The street lamps and the trees of the plan (the second half of MapCity). Numbers only.
 -- Trees stand in parks, along pavements and open roads, in gardens, woods and groves.
 
 local Region = require("./Region")
@@ -13,7 +13,6 @@ type Plan = { trees: { Tree }, lamps: { Lots.Pose }, landmarks: { Landmark } }
 
 local function poseOf(x: number, y: number, z: number, yaw: number): Lots.Pose
 	local p: Lots.Pose = { x = x, y = y, z = z, yaw = yaw }
-	table.freeze(p :: any)
 	return p
 end
 
